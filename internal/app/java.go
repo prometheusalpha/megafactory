@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -1081,6 +1082,15 @@ func (a *App) javaGoTo(t *tab, offset int, anyImpl bool) {
 		}
 		loc := locs[0]
 		data, _ := os.ReadFile(loc.Path)
+		// jdtls sends a Lombok-generated builder setter's definition at
+		// the annotation, since the setter has no source of its own. The
+		// name clicked still names the field behind it.
+		if !here(loc) && lombokBuilderAnnotation(data, loc) {
+			name := javaIdentifierAt(t.ed.Buffer, offset)
+			if start, end, ok := lombokFieldRange(data, name, javaLineDepth(data, loc.Start)+1); ok {
+				loc = javalang.Location{Path: loc.Path, Start: start, End: end}
+			}
+		}
 		// A MyBatis mapper's method has no implementation but its SQL,
 		// which is looked for first so as not to wait for jdtls's none.
 		if bodyless(data, loc.Start) && !here(loc) {
@@ -1144,6 +1154,148 @@ func (a *App) javaGoTo(t *tab, offset int, anyImpl bool) {
 			a.showPicker(t, offset, &picker.List{Title: "Usages", Items: items})
 		}
 	})
+}
+
+// lombokBuilderAnnotation reports whether loc is a Lombok builder
+// annotation. jdtls points the definition of a member Lombok generates
+// there, because the member has no source of its own.
+func lombokBuilderAnnotation(data []byte, loc javalang.Location) bool {
+	if loc.Start < 0 || loc.End > len(data) || loc.Start >= loc.End {
+		return false
+	}
+	name := strings.TrimSpace(string(data[loc.Start:loc.End]))
+	name = strings.TrimPrefix(name, "@")
+	if i := strings.IndexByte(name, '('); i >= 0 {
+		name = strings.TrimSpace(name[:i])
+	}
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return name == "Builder" || name == "SuperBuilder"
+}
+
+// javaIdentifierAt is the identifier containing offset in buf, which may
+// hold edits the file on disk does not yet have.
+func javaIdentifierAt(buf *editor.Buffer, offset int) string {
+	n := buf.Len()
+	if offset < 0 || offset >= n {
+		return ""
+	}
+	lo, hi := max(0, offset-128), min(n, offset+128)
+	text := buf.Slice(lo, hi)
+	rel := offset - lo
+	if !javaIdentByte(text[rel]) {
+		return ""
+	}
+	start, end := rel, rel+1
+	for start > 0 && javaIdentByte(text[start-1]) {
+		start--
+	}
+	for end < len(text) && javaIdentByte(text[end]) {
+		end++
+	}
+	return text[start:end]
+}
+
+func javaIdentByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
+		c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 0x80
+}
+
+// javaLineDepth is the brace depth at offset, which says which class body
+// holds a Lombok annotation: zero at a top-level one, one in a nested one.
+func javaLineDepth(src []byte, offset int) int {
+	offset = min(max(offset, 0), len(src))
+	depth := 0
+	for off := 0; off < offset; {
+		end := bytes.IndexByte(src[off:], '\n')
+		if end < 0 {
+			end = len(src)
+		} else {
+			end += off
+		}
+		depth += javaBraceDelta(src[off:min(end, offset)])
+		if end >= offset {
+			break
+		}
+		off = end + 1
+	}
+	return depth
+}
+
+// javaBraceDelta counts a line's braces, not those in strings or comments.
+func javaBraceDelta(line []byte) int {
+	delta, quote := 0, byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '/':
+			if i+1 < len(line) && line[i+1] == '/' {
+				return delta
+			}
+		case '{':
+			delta++
+		case '}':
+			delta--
+		}
+	}
+	return delta
+}
+
+// lombokFieldRange finds the field named name in the body at depth and
+// returns the range of its name. The clicked builder setter's name is the
+// field's, even when jdtls only reports the annotation.
+func lombokFieldRange(src []byte, name string, depth int) (int, int, bool) {
+	if name == "" {
+		return 0, 0, false
+	}
+	want := []byte(name)
+	cur := 0
+	for off := 0; off <= len(src); {
+		end := bytes.IndexByte(src[off:], '\n')
+		if end < 0 {
+			end = len(src)
+		} else {
+			end += off
+		}
+		line := src[off:end]
+		for i := 0; i+len(want) <= len(line); i++ {
+			if cur != depth || !bytes.Equal(line[i:i+len(want)], want) ||
+				i > 0 && javaIdentByte(line[i-1]) ||
+				i+len(want) < len(line) && javaIdentByte(line[i+len(want)]) {
+				continue
+			}
+			after := i + len(want)
+			for after < len(line) && (line[after] == ' ' || line[after] == '\t') {
+				after++
+			}
+			if after == len(line) || !strings.ContainsRune(";,=[", rune(line[after])) {
+				continue
+			}
+			prefix := string(line[:i])
+			if strings.ContainsAny(prefix, "(=.") || strings.Contains(prefix, "//") ||
+				strings.Contains(prefix, "return") {
+				continue
+			}
+			return off + i, off + i + len(want), true
+		}
+		cur += javaBraceDelta(line)
+		if end == len(src) {
+			break
+		}
+		off = end + 1
+	}
+	return 0, 0, false
 }
 
 // bodyless reports whether the method declared at offset, the start of its
