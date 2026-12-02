@@ -76,6 +76,9 @@ func (a *App) save(t *tab, then func()) {
 			if t.ed.Buffer.Version() == snap.Version() {
 				t.ed.Buffer.MarkSaved()
 			}
+			// Blame is of the saved text; reload it so the gutter and the
+			// caret inlay stop showing the pre-save annotations.
+			a.gitBlame(t)
 			// The server sees the file as saved, with the text just
 			// written, which this frame may not have sent yet.
 			a.javaDidSave(t)
