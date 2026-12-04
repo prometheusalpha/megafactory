@@ -42,8 +42,9 @@ type tab struct {
 	name string
 	ed   *editor.State
 	// Diff tabs have no ed; they show a DiffState instead.
-	diff    *editor.DiffState
-	diffRel string
+	diff       *editor.DiffState
+	diffRel    string
+	diffCommit string
 	// diffArm is the direction (-1, 1) of a step past the first or last
 	// change that waits for a second press to go to the other file, as
 	// long as the caret stays at diffArmAt.
@@ -900,6 +901,7 @@ func (a *App) bottomPanel(c *ui.Context, k *colors) ui.Element {
 		{"terminal", "Terminal"},
 		{"circle-alert", a.problemsLabel()},
 		{"refresh-cw", "Build"},
+		{"git-branch", "Git"},
 	}
 	e := a.focusable(c, k, focusBottom)
 	e.Children(func() {
@@ -930,6 +932,8 @@ func (a *App) bottomPanel(c *ui.Context, k *colors) ui.Element {
 				a.problemsPage(c, k)
 			case 4:
 				a.buildPage(c, k)
+			case 5:
+				a.gitHistoryPage(c, k)
 			}
 		})
 	})

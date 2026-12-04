@@ -27,6 +27,7 @@ type gitService struct {
 	blame      map[string]*blameFile // type in gitblame.go
 	blameLine  string
 	blameCaret int
+	history    *gitHistoryView
 }
 
 // gitProjectOpened starts the Git state over for the project that just

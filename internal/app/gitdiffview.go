@@ -134,6 +134,9 @@ func (a *App) diffStep(t *tab, dir int) {
 		t.diff.Focus() // the caret shows only in the editor with the keyboard
 		return
 	}
+	if t.diffCommit != "" {
+		return
+	}
 	next := a.diffNeighbor(t.diffRel, dir)
 	if next == "" {
 		return
@@ -213,7 +216,11 @@ func (a *App) diffPage(c *ui.Context, k *colors, t *tab) {
 	t.diff.Font, t.diff.LineHeight = code.editorFont(), prefs.EditorLineHeight
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Row(c).Height(headerH).Padding(0, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, t.diffRel).FontSize(12.5).FontWeight(600).TextColor(k.text).SingleLine()
+			label := t.diffRel
+			if t.diffCommit != "" {
+				label += " · " + t.diffCommit
+			}
+			ui.Text(c, label).FontSize(12.5).FontWeight(600).TextColor(k.text).SingleLine()
 			switch {
 			case diffArmed(t, 1):
 				ui.Text(c, "Click again for next file").FontSize(11.5).TextColor(k.textMuted).SingleLine()
@@ -226,12 +233,12 @@ func (a *App) diffPage(c *ui.Context, k *colors, t *tab) {
 				if dir > 0 {
 					icon, label = "arrow-down", "Next Difference"
 				}
-				can := diffStepHunk(t.diff, dir) >= 0 || a.diffNeighbor(t.diffRel, dir) != ""
+				can := diffStepHunk(t.diff, dir) >= 0 || (t.diffCommit == "" && a.diffNeighbor(t.diffRel, dir) != "")
 				c.Key(icon)
 				diffNavButton(c, k, icon, label, can, func() { a.diffStep(t, dir) })
 			}
 			c.Key("diff-source")
-			diffNavButton(c, k, "pencil", "Jump to Source", diffHasSource(t.diff), func() {
+			diffNavButton(c, k, "pencil", "Jump to Source", t.diffCommit == "" && diffHasSource(t.diff), func() {
 				a.openAt(t.diffRel, diffSourceLine(t.diff))
 			})
 			c.Key("diff-split")
