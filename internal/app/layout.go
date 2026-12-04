@@ -38,9 +38,10 @@ type node struct {
 
 // tab is an open file, or the settings page, which has no editor.
 type tab struct {
-	path string
-	name string
-	ed   *editor.State
+	path     string
+	name     string
+	ed       *editor.State
+	markdown markdownPreview
 	// Diff tabs have no ed; they show a DiffState instead.
 	diff       *editor.DiffState
 	diffRel    string
@@ -791,7 +792,20 @@ func (a *App) editorCard(c *ui.Context, k *colors) ui.Element {
 			})
 			return
 		}
-		a.tabBar(c, k)
+		ui.Row(c).FillWidth().Shrink(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			a.tabBar(c, k)
+			if len(a.tabs) > 0 {
+				cur := a.tabs[a.active]
+				if cur.ed != nil && isMarkdownFile(cur.path) {
+					mode := a.markdownMode(c, cur)
+					if mode == markdownRendered && a.pendingLine != nil && a.pendingLine.path == cur.path {
+						cur.markdown.mode = markdownSource
+						mode = markdownSource
+					}
+					markdownControls(c, k, &cur.markdown, mode)
+				}
+			}
+		})
 		// A tab's menu may have closed them all; the next pass shows so.
 		if len(a.tabs) == 0 {
 			return
@@ -818,17 +832,10 @@ func (a *App) editorCard(c *ui.Context, k *colors) ui.Element {
 			cur.ed.OnDefinition = func(offset int) { a.mapperDefinition(cur, offset) }
 		}
 		a.wireGutter(c, cur.ed, cur)
-		// Each file keeps its own editor widget state (scroll, focus).
-		c.Key(cur.path)
-		if prefs.GutterBlame && a.git.ok {
-			// A Row centers its children across its axis unless told to
-			// stretch them; without it the editor collapses to zero height.
-			ui.Row(c).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
-				a.blameGutter(c, k, cur)
-				editor.View(c, cur.ed).Grow(1).MinHeight(0).AutoFocus()
-			})
+		if isMarkdownFile(cur.path) {
+			a.markdownEditor(c, k, cur)
 		} else {
-			editor.View(c, cur.ed).Grow(1).MinHeight(0).FillWidth().AutoFocus()
+			a.sourceEditor(c, k, cur)
 		}
 		// A problem's or a definition's line waits for the editor the
 		// frame builds, so that it scrolls and colors as the others.
@@ -850,8 +857,21 @@ func (a *App) editorCard(c *ui.Context, k *colors) ui.Element {
 	return e
 }
 
+func (a *App) sourceEditor(c *ui.Context, k *colors, t *tab) {
+	// Each file keeps its own editor widget state (scroll, focus).
+	c.Key(t.path)
+	if prefs.GutterBlame && a.git.ok {
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
+			a.blameGutter(c, k, t)
+			editor.View(c, t.ed).Grow(1).MinHeight(0).AutoFocus()
+		})
+	} else {
+		editor.View(c, t.ed).Grow(1).MinHeight(0).FillWidth().AutoFocus()
+	}
+}
+
 func (a *App) tabBar(c *ui.Context, k *colors) {
-	ui.ScrollHorizontal(c).FillWidth().Shrink(0).Children(func() {
+	ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
 		ui.Row(c).Height(headerH).Padding(0, 8).AlignItems(ui.Center).Children(func() {
 			tabs := ui.TabsBase(c, &a.active, len(a.tabs))
 			track(k, tabs.List).Children(func() {
