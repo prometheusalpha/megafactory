@@ -60,13 +60,13 @@ func TestJavaProjectInstallsServers(t *testing.T) {
 	fail.Store(false)
 	click(t, tt, "Retry jdtls download")
 	// The end of a download shows a moment, then quiets.
-	if a.servers.phase != serversReady || !tt.HasText("jdtls ready") {
+	if a.servers.phase != serversReady || !tt.HasText("jdtls installed") {
 		t.Fatalf("after retry: phase %d, err %v", a.servers.phase, a.servers.err)
 	}
 	later()
 	tt.Frame()
 	if !tt.HasText("jdtls: installed") {
-		t.Error("ready kept showing")
+		t.Error("installation notice kept showing")
 	}
 	// Installed already, the next project says nothing of it.
 	a.servers.phase = serversIdle

@@ -29,6 +29,8 @@ const (
 	javaStarting
 	javaImporting
 	javaReady
+	javaPreparingWorkspace
+	javaProjectIssues
 	javaFailed
 )
 
@@ -453,6 +455,12 @@ func (a *App) javaSetStatus(st javalang.Status, message string) {
 		j.status = javaStarting
 	case javalang.StatusImporting:
 		j.status = javaImporting
+	case javalang.StatusPreparingWorkspace:
+		if j.status != javaReady && j.status != javaProjectIssues {
+			j.status = javaPreparingWorkspace
+		}
+	case javalang.StatusProjectIssues:
+		j.status = javaProjectIssues
 	case javalang.StatusReady:
 		j.status = javaReady
 	case javalang.StatusError:
@@ -662,7 +670,11 @@ func (a *App) javaStatus(c *ui.Context, k *colors) {
 		})
 		return e
 	}
-	switch j.status {
+	status := j.status
+	if status == javaReady && j.srv == nil {
+		status = javaPreparingWorkspace
+	}
+	switch status {
 	case javaStarting:
 		if !j.downloading {
 			loud("refresh-cw", th.Accent, "jdtls: starting")
@@ -681,8 +693,12 @@ func (a *App) javaStatus(c *ui.Context, k *colors) {
 			text = "jdtls: importing"
 		}
 		loud("refresh-cw", th.Accent, text)
+	case javaPreparingWorkspace:
+		loud("refresh-cw", th.Accent, "jdtls: preparing workspace")
 	case javaReady:
 		loud("circle-check", th.Success, "jdtls: ready")
+	case javaProjectIssues:
+		loud("circle-alert", th.Danger, "jdtls: project issues")
 	case javaFailed:
 		e := loud("circle-alert", th.Danger, "jdtls: failed")
 		if j.err != nil {

@@ -337,9 +337,9 @@ func TestStatusMapping(t *testing.T) {
 		{"Starting", "", StatusStarting},
 		{"Started", "", StatusStarting},
 		{"Message", "hello", StatusImporting},
-		{"ServiceReady", "", StatusReady},
+		{"ServiceReady", "", StatusPreparingWorkspace},
 		{"ProjectStatus", "OK", StatusReady},
-		{"ProjectStatus", "WARNING", StatusImporting},
+		{"ProjectStatus", "WARNING", StatusProjectIssues},
 		{"Error", "boom", StatusError},
 	} {
 		h.remote.Notify("language/status", map[string]string{"type": tc.kind, "message": tc.message})

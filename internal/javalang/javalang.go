@@ -53,6 +53,8 @@ const (
 	StatusImporting
 	StatusReady
 	StatusError
+	StatusPreparingWorkspace
+	StatusProjectIssues
 )
 
 // Item is a completion the server proposes. Insert is the text to put in,
@@ -634,14 +636,16 @@ func (s *Session) languageStatus(raw json.RawMessage) {
 	case "Message":
 		status = StatusImporting
 	case "ServiceReady":
-		status = StatusReady
+		// JDT LS can still have workspace build jobs after the service starts.
+		status = StatusPreparingWorkspace
 	case "ProjectStatus":
-		// WARNING while the import runs, OK when it is done; any other
-		// word still means the project is not ready yet.
-		if p.Message == "OK" {
+		switch p.Message {
+		case "OK":
 			status = StatusReady
-		} else {
-			status = StatusImporting
+		case "WARNING":
+			status = StatusProjectIssues
+		default:
+			return
 		}
 	case "Error":
 		status = StatusError

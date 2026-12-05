@@ -151,7 +151,7 @@ func (a *App) serversStatus(c *ui.Context, k *colors) {
 		})
 	case serversReady:
 		if s.justReady {
-			loud("circle-check", th.Success, "jdtls ready")
+			loud("circle-check", th.Success, "jdtls installed")
 		} else {
 			faint("jdtls: installed")
 		}

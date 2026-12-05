@@ -269,10 +269,25 @@ func TestJavaDiagnosticsInProblems(t *testing.T) {
 func TestJavaStatusBar(t *testing.T) {
 	dir := sampleProject(t)
 	_, f, tt := newJavaApp(t, dir)
+	f.status(javalang.StatusPreparingWorkspace, "ServiceReady")
+	tt.Frame()
+	if !tt.HasText("jdtls: preparing workspace") || tt.HasText("jdtls: ready") {
+		t.Fatalf("workspace still preparing: %v", tt.Texts())
+	}
 	f.status(javalang.StatusReady, "")
 	tt.Frame()
 	if !tt.HasText("jdtls: ready") {
 		t.Fatalf("status bar: %v", tt.Texts())
+	}
+	f.status(javalang.StatusPreparingWorkspace, "ServiceReady")
+	tt.Frame()
+	if !tt.HasText("jdtls: ready") {
+		t.Fatalf("late ServiceReady replaced the project status: %v", tt.Texts())
+	}
+	f.status(javalang.StatusProjectIssues, "WARNING")
+	tt.Frame()
+	if !tt.HasText("jdtls: project issues") {
+		t.Fatalf("project issues not shown: %v", tt.Texts())
 	}
 	f.status(javalang.StatusImporting, "Importing Maven project")
 	tt.Frame()
