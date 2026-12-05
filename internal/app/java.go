@@ -29,7 +29,7 @@ const (
 	javaStarting
 	javaImporting
 	javaReady
-	javaPreparingWorkspace
+	javaOnline
 	javaProjectIssues
 	javaFailed
 )
@@ -456,10 +456,14 @@ func (a *App) javaSetStatus(st javalang.Status, message string) {
 	case javalang.StatusStarting:
 		j.status = javaStarting
 	case javalang.StatusImporting:
-		j.status = javaImporting
-	case javalang.StatusPreparingWorkspace:
+		// General server messages report startup progress until we have
+		// a service or project status.
+		if j.status == javaStarting || j.status == javaImporting {
+			j.status = javaImporting
+		}
+	case javalang.StatusOnline:
 		if j.status != javaReady && j.status != javaProjectIssues {
-			j.status = javaPreparingWorkspace
+			j.status = javaOnline
 		}
 	case javalang.StatusProjectIssues:
 		j.status = javaProjectIssues
@@ -657,7 +661,7 @@ func severityColor(c *ui.Context, sev editor.Severity) ui.Color {
 }
 
 // javaStatus shows how far the server is: downloading what it needs,
-// importing, ready, or failed with its error.
+// importing, online, ready, or failed with its error.
 func (a *App) javaStatus(c *ui.Context, k *colors) {
 	j := &a.java
 	if j.status == javaOff {
@@ -673,8 +677,8 @@ func (a *App) javaStatus(c *ui.Context, k *colors) {
 		return e
 	}
 	status := j.status
-	if status == javaReady && j.srv == nil {
-		status = javaPreparingWorkspace
+	if (status == javaOnline || status == javaReady) && j.srv == nil {
+		status = javaStarting
 	}
 	switch status {
 	case javaStarting:
@@ -695,8 +699,9 @@ func (a *App) javaStatus(c *ui.Context, k *colors) {
 			text = "jdtls: importing"
 		}
 		loud("refresh-cw", th.Accent, text)
-	case javaPreparingWorkspace:
-		loud("refresh-cw", th.Accent, "jdtls: preparing workspace")
+	case javaOnline:
+		loud("circle-check", k.textMuted, "jdtls: online").
+			Tooltip("Language server connected. Waiting for a project status from JDT LS.")
 	case javaReady:
 		loud("circle-check", th.Success, "jdtls: ready")
 	case javaProjectIssues:

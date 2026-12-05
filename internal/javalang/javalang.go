@@ -53,7 +53,7 @@ const (
 	StatusImporting
 	StatusReady
 	StatusError
-	StatusPreparingWorkspace
+	StatusOnline
 	StatusProjectIssues
 )
 
@@ -636,8 +636,8 @@ func (s *Session) languageStatus(raw json.RawMessage) {
 	case "Message":
 		status = StatusImporting
 	case "ServiceReady":
-		// JDT LS can still have workspace build jobs after the service starts.
-		status = StatusPreparingWorkspace
+		// ProjectStatus is separate and may not follow ServiceReady.
+		status = StatusOnline
 	case "ProjectStatus":
 		switch p.Message {
 		case "OK":

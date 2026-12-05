@@ -337,7 +337,7 @@ func TestStatusMapping(t *testing.T) {
 		{"Starting", "", StatusStarting},
 		{"Started", "", StatusStarting},
 		{"Message", "hello", StatusImporting},
-		{"ServiceReady", "", StatusPreparingWorkspace},
+		{"ServiceReady", "", StatusOnline},
 		{"ProjectStatus", "OK", StatusReady},
 		{"ProjectStatus", "WARNING", StatusProjectIssues},
 		{"Error", "boom", StatusError},

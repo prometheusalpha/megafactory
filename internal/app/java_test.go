@@ -271,17 +271,27 @@ func TestJavaDiagnosticsInProblems(t *testing.T) {
 func TestJavaStatusBar(t *testing.T) {
 	dir := sampleProject(t)
 	_, f, tt := newJavaApp(t, dir)
-	f.status(javalang.StatusPreparingWorkspace, "ServiceReady")
+	f.status(javalang.StatusImporting, "Importing Maven project")
 	tt.Frame()
-	if !tt.HasText("jdtls: preparing workspace") || tt.HasText("jdtls: ready") {
-		t.Fatalf("workspace still preparing: %v", tt.Texts())
+	if !tt.HasText("Importing Maven project") {
+		t.Fatalf("importing not shown: %v", tt.Texts())
+	}
+	f.status(javalang.StatusOnline, "ServiceReady")
+	tt.Frame()
+	if !tt.HasText("jdtls: online") || tt.HasText("jdtls: ready") {
+		t.Fatalf("service running without a project status: %v", tt.Texts())
+	}
+	f.status(javalang.StatusImporting, "Server message")
+	tt.Frame()
+	if !tt.HasText("jdtls: online") {
+		t.Fatalf("server message replaced online status: %v", tt.Texts())
 	}
 	f.status(javalang.StatusReady, "")
 	tt.Frame()
 	if !tt.HasText("jdtls: ready") {
 		t.Fatalf("status bar: %v", tt.Texts())
 	}
-	f.status(javalang.StatusPreparingWorkspace, "ServiceReady")
+	f.status(javalang.StatusOnline, "ServiceReady")
 	tt.Frame()
 	if !tt.HasText("jdtls: ready") {
 		t.Fatalf("late ServiceReady replaced the project status: %v", tt.Texts())
@@ -290,11 +300,6 @@ func TestJavaStatusBar(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("jdtls: project issues") {
 		t.Fatalf("project issues not shown: %v", tt.Texts())
-	}
-	f.status(javalang.StatusImporting, "Importing Maven project")
-	tt.Frame()
-	if !tt.HasText("Importing Maven project") {
-		t.Errorf("importing not shown: %v", tt.Texts())
 	}
 }
 
