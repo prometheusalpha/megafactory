@@ -24,7 +24,7 @@ const hoverMaxHeight = 90
 func hoverBuild(text string) func(c *ui.Context) {
 	src := hoverMarkdown(text)
 	return func(c *ui.Context) {
-		ui.Scroll(c).Key("hover scroll").MaxHeight(c.Theme().Space(hoverMaxHeight)).Children(func() {
+		ui.Scroll(c.Key("hover scroll")).MaxHeight(c.Theme().Space(hoverMaxHeight)).Children(func() {
 			markdown.View(c, src, nil)
 		})
 	}

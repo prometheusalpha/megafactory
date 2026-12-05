@@ -21,7 +21,7 @@ func TestHoverMarkdownDropsJdtLinkURL(t *testing.T) {
 func TestHoverBuildScrollsLongText(t *testing.T) {
 	long := strings.Repeat("line of javadoc\n\n", 200)
 	tr := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Key("host").Children(func() {
+		ui.Column(c.Key("host")).Children(func() {
 			hoverBuild(long)(c)
 			ui.Text(c, "END")
 		})

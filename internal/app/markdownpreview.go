@@ -65,9 +65,9 @@ func markdownControls(c *ui.Context, k *colors, p *markdownPreview, mode markdow
 
 func (a *App) markdownEditor(c *ui.Context, k *colors, t *tab) {
 	mode := a.markdownMode(c, t)
-	ui.Row(c).Key("markdown:" + t.path).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c.Key("markdown:" + t.path)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		if mode != markdownRendered {
-			ui.Column(c).Key("source").Basis(0).Grow(1).MinWidth(0).MinHeight(0).Clip().Children(func() {
+			ui.Column(c.Key("source")).Basis(0).Grow(1).MinWidth(0).MinHeight(0).Clip().Children(func() {
 				a.sourceEditor(c, k, t)
 			})
 		}
@@ -81,7 +81,7 @@ func (a *App) markdownEditor(c *ui.Context, k *colors, t *tab) {
 				snap := buf.Snapshot()
 				p.buffer, p.version, p.text = buf, snap.Version(), snap.String()
 			}
-			ui.Scroll(c).Key("preview").Basis(0).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("preview")).Basis(0).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Padding(20, 24).AlignItems(ui.Center).Children(func() {
 					markdown.View(c, p.text, &markdown.Options{Theme: &markdown.Theme{
 						Text: k.text, Muted: k.textMuted, CodeFont: code.family(), CodeColors: t.ed.Theme,

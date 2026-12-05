@@ -83,7 +83,7 @@ func (l *List) Build(c *ui.Context, panel ui.Element, s Style) int {
 			ui.Text(c, "Nothing found").FontSize(12.5).TextColor(s.Faint).Padding(4, 8)
 			return
 		}
-		ui.Scroll(c).Key("rows").MaxHeight(rows * (rowH + 2)).FillWidth().Children(func() {
+		ui.Scroll(c.Key("rows")).MaxHeight(rows * (rowH + 2)).FillWidth().Children(func() {
 			for i, it := range l.Items {
 				if l.row(c, s, i, it, rowH) {
 					chosen = i
