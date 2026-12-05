@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -96,7 +97,7 @@ public class A {
 	a := newApp(defaultState)
 	a.servers = servers{artifacts: setup.Artifacts, client: http.DefaultClient}
 	start := startLanguageServer(a)
-	srv, stop, err := start(project,
+	srv, stop, err := start(context.Background(), project,
 		func(path string, version uint64, ds []javalang.Diagnostic) {
 			select {
 			case diags <- diagEvent{path, ds}:

@@ -62,7 +62,14 @@ type langServer interface {
 // javaStarter starts a project's language server: it is given where the
 // server publishes diagnostics and status, and returns the server and how
 // to stop it, which runs off the UI thread.
-type javaStarter func(project string, diag func(path string, version uint64, ds []javalang.Diagnostic), status func(javalang.Status, string)) (srv langServer, stop func(), err error)
+type javaStarter func(ctx context.Context, project string, diag func(path string, version uint64, ds []javalang.Diagnostic), status func(javalang.Status, string)) (srv langServer, stop func(), err error)
+
+// A canceled startup hands its stop function to the shutdown worker even
+// when the UI has closed before applying the startup result.
+type javaStartup struct {
+	cancel context.CancelFunc
+	stop   <-chan func()
+}
 
 // sentDoc is a document as the server last saw it: the version, and the
 // text its diagnostics' offsets count in.
@@ -100,9 +107,11 @@ type javaService struct {
 
 	// starter is main's; newApp leaves it nil, so tests start no server
 	// unless they give a fake one.
-	starter javaStarter
-	srv     langServer
-	stop    func()
+	starter  javaStarter
+	srv      langServer
+	stop     func()
+	startup  *javaStartup
+	stopping <-chan struct{}
 	// ops sends document notifications in the order they were made,
 	// off the UI thread.
 	ops *docQueue
@@ -251,18 +260,31 @@ func (a *App) startJava(project string) {
 			}
 		})
 	}
-	starter := j.starter
+	starter, stopping := j.starter, j.stopping
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan func(), 1)
+	j.startup = &javaStartup{cancel: cancel, stop: started}
 	a.host.Run(func() func() {
-		srv, stop, err := starter(project, diag, status)
+		if stopping != nil {
+			select {
+			case <-stopping:
+			case <-ctx.Done():
+				started <- nil
+				return func() {}
+			}
+		}
+		if ctx.Err() != nil {
+			started <- nil
+			return func() {}
+		}
+		srv, stop, err := starter(ctx, project, diag, status)
+		started <- stop
 		return func() {
 			if j.gen != gen {
-				// Stopped while it started: close what it made, off the
-				// UI thread, as its stop asks.
-				if stop != nil {
-					a.host.Run(func() func() { stop(); return func() {} })
-				}
 				return
 			}
+			j.startup = nil
+			cancel()
 			if err != nil {
 				j.status, j.err = javaFailed, err
 				return
@@ -281,8 +303,11 @@ func (a *App) startJava(project string) {
 func (a *App) stopJava() {
 	j := &a.java
 	j.gen++
-	srv, stop, ops := j.srv, j.stop, j.ops
-	j.srv, j.stop, j.ops = nil, nil, nil
+	srv, stop, ops, startup := j.srv, j.stop, j.ops, j.startup
+	j.srv, j.stop, j.ops, j.startup = nil, nil, nil, nil
+	if startup != nil {
+		startup.cancel()
+	}
 	j.status, j.message, j.err = javaOff, "", nil
 	j.progress, j.downloading = setup.Progress{}, false
 	j.diagnostics = map[string]javaFile{}
@@ -300,22 +325,47 @@ func (a *App) stopJava() {
 			}
 		}
 	}
-	closeAll := func() {
+	if srv == nil && startup == nil {
+		return
+	}
+	previous := j.stopping
+	stopped := make(chan struct{})
+	j.stopping = stopped
+	drained := make(chan struct{})
+	closeDocs := func() {
+		defer close(drained)
 		for _, p := range paths {
 			srv.Close(p)
+		}
+	}
+	if ops != nil {
+		ops.finish(closeDocs)
+	} else {
+		go closeDocs()
+	}
+	go func() {
+		defer close(stopped)
+		if previous != nil {
+			<-previous
+		}
+		if startup != nil {
+			if stop := <-startup.stop; stop != nil {
+				stop()
+			}
+			return
+		}
+		// A server that stops reading can block a document notification.
+		// Still reach the transport's bounded shutdown in that case.
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-drained:
+		case <-timer.C:
 		}
 		if stop != nil {
 			stop()
 		}
-	}
-	switch {
-	case ops != nil:
-		// After the notifications queued before, so the closes follow the
-		// opens the same server saw.
-		ops.finish(closeAll)
-	case srv != nil:
-		a.host.Run(func() func() { closeAll(); return func() {} })
-	}
+	}()
 }
 
 // javaOpenTabs opens the Java tabs a server just started knows nothing of.
@@ -1365,8 +1415,7 @@ func (a *App) tabActive(t *tab) bool {
 // JDK 25 when the machine has neither, starts jdtls on a session that
 // takes its diagnostics and status, and returns the session.
 func startLanguageServer(a *App) javaStarter {
-	return func(project string, diag func(string, uint64, []javalang.Diagnostic), status func(javalang.Status, string)) (langServer, func(), error) {
-		ctx := context.Background()
+	return func(ctx context.Context, project string, diag func(string, uint64, []javalang.Diagnostic), status func(javalang.Status, string)) (langServer, func(), error) {
 		j := &a.java
 		sess := javalang.New()
 		sess.SetHandlers(diag, status)

@@ -66,6 +66,7 @@ func main() {
 			a.OpenProject(st.Project)
 		}
 	})
+	mygo.App.OnQuit(a.WaitForJavaShutdown)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

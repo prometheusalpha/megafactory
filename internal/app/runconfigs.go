@@ -303,10 +303,18 @@ func (a *App) stopRun() {
 }
 
 // Shutdown kills what the app started, the run's process and the debugged
-// program, as the window closes, rather than leave them behind.
+// program as the window closes, and starts stopping the language server.
 func (a *App) Shutdown() {
+	a.stopJava()
 	a.stopProc()
 	a.debugKill()
+}
+
+// WaitForJavaShutdown keeps the parent process alive after the UI exits.
+func (a *App) WaitForJavaShutdown() {
+	if stopped := a.java.stopping; stopped != nil {
+		<-stopped
+	}
 }
 
 func (a *App) rerun() {

@@ -44,8 +44,10 @@ type Config struct {
 // Server is a running jdtls, past its handshake.
 type Server struct {
 	*lsp.Conn
-	cmd *exec.Cmd
-	in  io.Closer
+	cmd       *exec.Cmd
+	in        io.Closer
+	closeOnce sync.Once
+	closeErr  error
 	// Capabilities are what the server said it can do, as it sent them.
 	Capabilities []byte
 }
@@ -267,29 +269,34 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// Close asks jdtls to shut down, then ends it.
+// Close gives Equinox time to flush the workspace after the exit notification.
 func (s *Server) Close() error {
-	// Politely, if it still listens; a stuck server is killed below, after
-	// a moment.
-	select {
-	case <-s.Done():
-	default:
-		bye := make(chan struct{})
+	return s.close(10 * time.Second)
+}
+
+func (s *Server) close(timeout time.Duration) error {
+	s.closeOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+
+		exited := make(chan error, 1)
+		go func() { exited <- s.cmd.Wait() }()
 		go func() {
-			defer close(bye)
-			s.Call("shutdown", nil, nil)
-			s.Notify("exit", nil)
+			_ = s.Call("shutdown", nil, nil)
+			if ctx.Err() == nil {
+				_ = s.Notify("exit", nil)
+			}
 		}()
+
 		select {
-		case <-bye:
-		case <-time.After(3 * time.Second):
+		case s.closeErr = <-exited:
+		case <-ctx.Done():
+			_ = s.cmd.Process.Kill()
+			s.closeErr = <-exited
 		}
-	}
-	s.in.Close()
-	if s.cmd.Process != nil {
-		s.cmd.Process.Kill()
-	}
-	return s.cmd.Wait()
+		_ = s.in.Close()
+	})
+	return s.closeErr
 }
 
 type rawJSON []byte

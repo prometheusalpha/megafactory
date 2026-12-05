@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -176,7 +177,7 @@ func (f *fakeJava) ResolveClasspath(mainClass, projectName string) ([]string, []
 	return modules, classes, nil
 }
 
-func (f *fakeJava) starter(project string, diag func(string, uint64, []javalang.Diagnostic), status func(javalang.Status, string)) (langServer, func(), error) {
+func (f *fakeJava) starter(_ context.Context, project string, diag func(string, uint64, []javalang.Diagnostic), status func(javalang.Status, string)) (langServer, func(), error) {
 	f.project, f.diag, f.status = project, diag, status
 	return f, func() { f.stopped++ }, nil
 }
@@ -217,6 +218,31 @@ func TestJavaStartsAndOpensDocument(t *testing.T) {
 	file := filepath.Join(dir, filepath.FromSlash(demoRel))
 	if _, ok := f.opened[file]; !ok {
 		t.Fatalf("didOpen %v, want %s", f.opened, file)
+	}
+}
+
+func TestJavaShutdownStopsServerBeforeExit(t *testing.T) {
+	a, f, _ := openDemo(t, sampleProject(t))
+	a.Shutdown()
+	a.WaitForJavaShutdown()
+	if f.stopped != 1 || len(f.closes) != 1 {
+		t.Fatalf("stopped %d times, closed documents %v", f.stopped, f.closes)
+	}
+}
+
+func TestJavaShutdownStopsServerAwaitingUI(t *testing.T) {
+	a := newApp(defaultState)
+	f := newFakeJava()
+	a.java.starter = f.starter
+	var pending asyncHost
+	a.host.Run = pending.run
+	a.startJava(t.TempDir())
+	apply := pending.jobs[0]()
+	a.Shutdown()
+	a.WaitForJavaShutdown()
+	apply()
+	if f.stopped != 1 || a.java.srv != nil {
+		t.Fatalf("stopped %d times, server %v", f.stopped, a.java.srv)
 	}
 }
 

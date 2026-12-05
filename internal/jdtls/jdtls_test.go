@@ -32,6 +32,13 @@ func (f fake) Notify(method string, params json.RawMessage) {
 	case "initialized":
 		os.WriteFile(f.out+".initialized", nil, 0o644)
 	case "exit":
+		if os.Getenv("FAKE_JDTLS_STUCK") != "" {
+			return
+		}
+		time.Sleep(75 * time.Millisecond)
+		if err := os.WriteFile(f.out+".flushed", nil, 0o644); err != nil {
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 }
@@ -72,6 +79,42 @@ func install(t *testing.T) (cfg Config, out string) {
 		Project:    t.TempDir(),
 		Workspaces: filepath.Join(t.TempDir(), "workspaces"),
 	}, out
+}
+
+func TestCloseWaitsForWorkspaceFlush(t *testing.T) {
+	cfg, out := install(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(out + ".flushed"); err != nil {
+		t.Fatalf("server did not flush its workspace: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+}
+
+func TestCloseKillsServerThatIgnoresExit(t *testing.T) {
+	cfg, out := install(t)
+	t.Setenv("FAKE_JDTLS_STUCK", "1")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.close(200 * time.Millisecond); err == nil {
+		t.Fatal("expected a forced exit")
+	}
+	if _, err := os.Stat(out + ".flushed"); !os.IsNotExist(err) {
+		t.Fatalf("flush marker: %v", err)
+	}
 }
 
 func TestWorkspaceDir(t *testing.T) {
