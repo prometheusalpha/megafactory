@@ -46,6 +46,8 @@ type langServer interface {
 	Definition(path string, offset int) ([]javalang.Location, error)
 	Implementation(path string, offset int) ([]javalang.Location, error)
 	References(path string, offset int) ([]javalang.Location, error)
+	Format(path string, version uint64, start, end, tabSize int, insertSpaces bool) ([]javalang.TextEdit, error)
+	OptimizeImports(path string, version uint64) ([]javalang.TextEdit, error)
 	CodeActions(path string, version uint64, start, end int, ds []javalang.Diagnostic) ([]javalang.Action, error)
 	BuildFilesChanged(paths ...string) error
 	ResolveMainClasses() ([]javalang.MainClass, error)

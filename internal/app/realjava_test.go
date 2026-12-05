@@ -66,8 +66,10 @@ func TestRealLanguageServerStart(t *testing.T) {
 	}
 	const source = `package com.example;
 
+import java.util.List;
+
 public class A {
-    public static void main(String[] args) {
+ public static void main(String[] args) {
         System.out.println("hi");
         int x = "bad";
     }
@@ -178,6 +180,26 @@ public class A {
 		return found
 	})
 	t.Logf("diagnostic at line %d: %s", badLine, bad.Message)
+
+	for _, end := range []int{0, snap.Len()} {
+		edits, err := srv.Format(javaPath, snap.Version(), 0, end, 4, true)
+		if err != nil || len(edits) == 0 {
+			t.Fatalf("format (end %d): edits = %v, error = %v", end, edits, err)
+		}
+	}
+	edits, err := srv.OptimizeImports(javaPath, snap.Version())
+	if err != nil || len(edits) == 0 {
+		t.Fatalf("optimize imports: edits = %v, error = %v", edits, err)
+	}
+	buf := editor.NewBuffer(source)
+	changes := make([]editor.Edit, len(edits))
+	for i, e := range edits {
+		changes[i] = editor.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+	}
+	buf.Edit(changes...)
+	if strings.Contains(buf.String(), "import java.util.List;") {
+		t.Fatalf("unused import remained: %q", buf.String())
+	}
 
 	if err := srv.Save(javaPath); err != nil {
 		t.Errorf("save: %v", err)

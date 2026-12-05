@@ -35,6 +35,8 @@ type fakeJava struct {
 
 	// completion, hover and definition answer as a test says; the path
 	// and offset asked about are kept for the test to check.
+	format    func(path string, version uint64, start, end int) ([]javalang.TextEdit, error)
+	imports   func(path string, version uint64) ([]javalang.TextEdit, error)
 	complete  func(path string, offset int) (int, []javalang.Item, error)
 	hover     func(path string, offset int) (int, int, string, error)
 	define    func(path string, offset int) ([]javalang.Location, error)

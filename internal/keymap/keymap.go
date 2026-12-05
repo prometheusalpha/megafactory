@@ -42,6 +42,8 @@ var Actions = []Action{
 	// Tab and Shift+Tab do those.
 	{"navigateBack", "Back", Binding{ui.Cmd, ui.KeyBracketLeft}},
 	{"navigateForward", "Forward", Binding{ui.Cmd, ui.KeyBracketRight}},
+	{"reformatJava", "Reformat Java", Binding{ui.Alt | ui.Shift, ui.KeyF}},
+	{"optimizeImports", "Optimize Imports", Binding{ui.Ctrl | ui.Alt, ui.KeyO}},
 	{"quickFix", "Quick Fix", Binding{ui.Alt, ui.KeyEnter}},
 	{"copyReference", "Copy Reference", Binding{ui.Ctrl | ui.Shift, ui.KeyC}},
 	{"run", "Run / Rerun", Binding{ui.Ctrl, ui.KeyR}},

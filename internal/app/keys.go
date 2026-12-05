@@ -21,6 +21,8 @@ func (a *App) keyActions(svc ui.Services) map[string]func() {
 		"goToImplementation": a.GoToImplementation,
 		"navigateBack":       a.NavigateBack,
 		"navigateForward":    a.NavigateForward,
+		"reformatJava":       a.ReformatJava,
+		"optimizeImports":    a.OptimizeImports,
 		"quickFix":           a.QuickFix,
 		"copyReference":      func() { a.copyReference(svc) },
 		// A new run hangs up the live one, so Run is Rerun as well.

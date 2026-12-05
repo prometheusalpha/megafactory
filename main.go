@@ -107,6 +107,10 @@ func appMenu(a *app.App, win *mygo.Window) *mygo.Menu {
 			{Label: "Close Window", Click: do(win.Close)},
 		}},
 		{Role: mygo.RoleEditMenu},
+		{Label: "Code", Submenu: []*mygo.MenuItem{
+			item("Reformat Java", "reformatJava", a.ReformatJava),
+			item("Optimize Imports", "optimizeImports", a.OptimizeImports),
+		}},
 		{Label: "Go", Submenu: []*mygo.MenuItem{
 			item("Back", "navigateBack", a.NavigateBack),
 			item("Forward", "navigateForward", a.NavigateForward),

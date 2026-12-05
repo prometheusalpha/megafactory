@@ -43,19 +43,13 @@ type Action struct {
 // An action that does more than edit files, creates one or runs a command
 // of the server's own, is left out, as this client only applies edits.
 func (s *Session) CodeActions(path string, version uint64, start, end int, ds []Diagnostic) ([]Action, error) {
-	s.mu.Lock()
-	conn := s.conn
-	doc := s.docs[path]
-	s.mu.Unlock()
-	if conn == nil {
-		return nil, ErrNotStarted
-	}
-	if doc == nil {
-		return nil, fmt.Errorf("javalang: %s is not open", path)
-	}
-	text := doc.newest()
-	if text.Version() != version {
-		return nil, ErrStale
+	return s.codeActions(path, version, start, end, ds, nil)
+}
+
+func (s *Session) codeActions(path string, version uint64, start, end int, ds []Diagnostic, only []string) ([]Action, error) {
+	conn, text, err := s.editDocument(path, version)
+	if err != nil {
+		return nil, err
 	}
 	rng := textRange{Start: positionAt(text, start), End: positionAt(text, end)}
 	ctx := make([]codeDiagnostic, len(ds))
@@ -72,7 +66,7 @@ func (s *Session) CodeActions(path string, version uint64, start, end int, ds []
 	if err := conn.Call("textDocument/codeAction", codeActionParams{
 		TextDocument: uriDocument{URI: fileURI(path)},
 		Range:        rng,
-		Context:      codeActionContext{Diagnostics: ctx},
+		Context:      codeActionContext{Diagnostics: ctx, Only: only},
 	}, &raw); err != nil {
 		return nil, err
 	}
@@ -231,6 +225,7 @@ type codeActionParams struct {
 
 type codeActionContext struct {
 	Diagnostics []codeDiagnostic `json:"diagnostics"`
+	Only        []string         `json:"only,omitempty"`
 }
 
 type codeDiagnostic struct {
