@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -1056,6 +1057,10 @@ func (a *App) javaComplete(t *tab, r editor.CompletionRequest) {
 		for i, it := range items {
 			cs[i] = javaCompletion(it)
 		}
+		// MyGo sorts by fuzzy score and preserves this order for ties.
+		slices.SortStableFunc(cs, func(a, b editor.Completion) int {
+			return cmp.Compare(javaCompletionPriority(a.Kind), javaCompletionPriority(b.Kind))
+		})
 		return func() {
 			if ctx.Err() != nil || j.srv != srv || !a.tabActive(t) || t.ed.Buffer.Version() != r.Version ||
 				t.ed.Selection() != (editor.Selection{Anchor: r.Offset, Head: r.Offset}) {
@@ -1064,6 +1069,15 @@ func (a *App) javaComplete(t *tab, r editor.CompletionRequest) {
 			t.ed.ShowCompletions(start, cs)
 		}
 	})
+}
+
+func javaCompletionPriority(kind editor.CompletionKind) int {
+	switch kind {
+	case editor.CompletionVariable, editor.CompletionField:
+		return 0
+	default:
+		return 1
+	}
 }
 
 // javaCompletion maps a server's completion to the editor's.

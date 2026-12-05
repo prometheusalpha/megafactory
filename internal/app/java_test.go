@@ -332,6 +332,29 @@ func TestJavaStatusBar(t *testing.T) {
 	}
 }
 
+func TestJavaCompletionPrefersVariablesOnTie(t *testing.T) {
+	a, f, tt := openDemo(t, sampleProject(t))
+	ed := a.tabs[a.active].ed
+	ed.Select(0, 0)
+	f.complete = func(string, int) (int, []javalang.Item, error) {
+		return 0, []javalang.Item{
+			{Label: "Order", Kind: 7},
+			{Label: "order", Kind: 6},
+		}, nil
+	}
+
+	// With an empty query, the class and variable have the same fuzzy score.
+	tt.Key(ui.Ctrl, ui.KeySpace)
+	tt.Frame()
+	if !tt.HasText("Order") || !tt.HasText("order") {
+		t.Fatalf("completion list: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	if got := ed.Buffer.Snapshot().Slice(0, len("order")); got != "order" {
+		t.Fatalf("first completion inserted %q, want the variable", got)
+	}
+}
+
 func TestJavaEditorFeatures(t *testing.T) {
 	dir := sampleProject(t)
 	a, f, tt := openDemo(t, dir)
