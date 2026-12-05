@@ -168,7 +168,12 @@ func InitializeParams(project string, pid int, bundles []string, runtimes []jdk.
 			"bundles":          bundles,
 			"workspaceFolders": []string{uri},
 			"settings": map[string]any{
-				"java": map[string]any{"configuration": map[string]any{"runtimes": rts}},
+				"java": map[string]any{
+					"configuration": map[string]any{"runtimes": rts},
+					// The editor filters the member list as the user types. The
+					// default 50 can be filled by getters on a Lombok model.
+					"completion": map[string]any{"maxResults": 200},
+				},
 			},
 			"extendedClientCapabilities": map[string]any{
 				"progressReportProvider":          true,

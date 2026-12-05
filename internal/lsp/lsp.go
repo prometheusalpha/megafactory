@@ -5,6 +5,7 @@ package lsp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,6 +71,14 @@ func (c *Conn) Done() <-chan struct{} { return c.done }
 // Call sends a request and waits for its result, decoded into result,
 // which may be nil to drop it.
 func (c *Conn) Call(method string, params, result any) error {
+	return c.CallContext(context.Background(), method, params, result)
+}
+
+// CallContext cancels an outstanding request when ctx ends.
+func (c *Conn) CallContext(ctx context.Context, method string, params, result any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -87,9 +96,22 @@ func (c *Conn) Call(method string, params, result any) error {
 		c.mu.Unlock()
 		return err
 	}
-	m, ok := <-ch
-	if !ok {
-		return ErrClosed
+	var m message
+	select {
+	case reply, ok := <-ch:
+		if !ok {
+			return ErrClosed
+		}
+		m = reply
+	case <-ctx.Done():
+		c.mu.Lock()
+		_, pending := c.pending[id]
+		delete(c.pending, id)
+		c.mu.Unlock()
+		if pending {
+			_ = c.Notify("$/cancelRequest", map[string]int64{"id": id})
+		}
+		return ctx.Err()
 	}
 	if m.Error != nil {
 		return m.Error

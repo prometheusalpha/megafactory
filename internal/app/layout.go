@@ -825,6 +825,7 @@ func (a *App) editorCard(c *ui.Context, k *colors) ui.Element {
 		// definitions; the editor asks through these.
 		if isJavaPath(cur.path) {
 			cur.ed.OnCompletion = func(r editor.CompletionRequest) { a.javaComplete(cur, r) }
+			cur.ed.RenderCompletions = renderCompletions
 			cur.ed.OnHover = func(r editor.HoverRequest) { a.javaHover(cur, r) }
 			cur.ed.OnDefinition = func(offset int) { a.javaDefinition(cur, offset) }
 		} else if isXMLPath(cur.path) {

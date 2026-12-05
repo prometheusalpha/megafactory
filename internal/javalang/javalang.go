@@ -6,6 +6,7 @@ package javalang
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -327,6 +328,11 @@ func (s *Session) Close(path string) error {
 // bytes. An item's own edit range wins over itemDefaults.editRange; without
 // either the start is the word before offset.
 func (s *Session) Complete(path string, offset int) (int, []Item, error) {
+	return s.CompleteContext(context.Background(), path, offset)
+}
+
+// CompleteContext is Complete with cancellation for superseded requests.
+func (s *Session) CompleteContext(ctx context.Context, path string, offset int) (int, []Item, error) {
 	s.mu.Lock()
 	conn := s.conn
 	doc := s.docs[path]
@@ -339,7 +345,7 @@ func (s *Session) Complete(path string, offset int) (int, []Item, error) {
 	}
 	text := doc.newest()
 	var raw json.RawMessage
-	if err := conn.Call("textDocument/completion", positionParams{
+	if err := conn.CallContext(ctx, "textDocument/completion", positionParams{
 		TextDocument: uriDocument{URI: fileURI(path)},
 		Position:     positionAt(text, offset),
 	}, &raw); err != nil {

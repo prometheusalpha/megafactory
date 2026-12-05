@@ -177,6 +177,9 @@ func TestStartHandshake(t *testing.T) {
 					Configuration struct {
 						Runtimes []struct{ Name, Path string } `json:"runtimes"`
 					} `json:"configuration"`
+					Completion struct {
+						MaxResults int `json:"maxResults"`
+					} `json:"completion"`
 				} `json:"java"`
 			} `json:"settings"`
 		} `json:"initializationOptions"`
@@ -191,6 +194,9 @@ func TestStartHandshake(t *testing.T) {
 	// A project of Java 21 is analysed against a JDK 21, not the 25 that runs jdtls.
 	if rts := p.Init.Settings.Java.Configuration.Runtimes; len(rts) != 1 || rts[0].Name != "JavaSE-21" || rts[0].Path != "/jdks/21" {
 		t.Errorf("runtimes %+v", rts)
+	}
+	if got := p.Init.Settings.Java.Completion.MaxResults; got != 200 {
+		t.Errorf("completion maxResults = %d, want 200", got)
 	}
 	// initialized is a notification: give it a moment to land.
 	deadline := time.Now().Add(5 * time.Second)

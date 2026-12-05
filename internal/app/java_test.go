@@ -101,7 +101,10 @@ func (f *fakeJava) Close(path string) error {
 	return nil
 }
 
-func (f *fakeJava) Complete(path string, offset int) (int, []javalang.Item, error) {
+func (f *fakeJava) CompleteContext(ctx context.Context, path string, offset int) (int, []javalang.Item, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, nil, err
+	}
 	f.asked, f.at = path, offset
 	if f.complete == nil {
 		return 0, nil, nil
@@ -335,16 +338,40 @@ func TestJavaEditorFeatures(t *testing.T) {
 	file := filepath.Join(dir, filepath.FromSlash(demoRel))
 	tb := a.tabs[a.active]
 
-	f.complete = func(string, int) (int, []javalang.Item, error) {
-		return 0, []javalang.Item{{Label: "println", Kind: 2, Insert: "println"}}, nil
+	tb.ed.Select(0, 0)
+	before := tb.ed.Buffer.Version()
+	calls := 0
+	f.complete = func(file string, _ int) (int, []javalang.Item, error) {
+		calls++
+		if f.sent[file] <= before || f.sent[file] != tb.ed.Buffer.Version() {
+			t.Errorf("completion saw document version %d, want %d", f.sent[file], tb.ed.Buffer.Version())
+		}
+		return 0, []javalang.Item{
+			{Label: "println", Kind: 2, Insert: "println"},
+			{Label: "printModule", Kind: 9},
+		}, nil
 	}
-	tb.ed.OnCompletion(editor.CompletionRequest{Offset: 3, Prefix: "pri", Version: tb.ed.Buffer.Version()})
+	var pending asyncHost
+	run := a.host.Run
+	a.host.Run = pending.run
+	tt.Type("p")
+	tt.Type("r")
+	tt.Type("i")
+	pending.flush(tt)
+	a.host.Run = run
+	if calls != 1 {
+		t.Fatalf("sent %d completion requests for one burst of typing, want 1", calls)
+	}
 	tt.Frame()
 	if f.asked != file || f.at != 3 {
 		t.Errorf("completion asked of %q at %d", f.asked, f.at)
 	}
-	if !tt.HasText("println") {
+	if !tt.HasText("println") || !tt.HasText("{}") {
 		t.Fatalf("completion not shown: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	if got := tb.ed.Buffer.Snapshot().Slice(0, len("println")); got != "println" {
+		t.Fatalf("completion inserted %q, want println", got)
 	}
 
 	f.hover = func(string, int) (int, int, string, error) { return 0, 5, "String java.lang.String", nil }

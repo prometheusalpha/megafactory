@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -72,6 +73,34 @@ func TestCallError(t *testing.T) {
 	var e *Error
 	if err := <-errc; !errors.As(err, &e) || e.Code != -32000 || e.Message != "boom" {
 		t.Errorf("err %v", err)
+	}
+}
+
+func TestCallContextCancelsPendingRequest(t *testing.T) {
+	c, r, w := pair(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errs := make(chan error, 1)
+	go func() { errs <- c.CallContext(ctx, "completion", nil, nil) }()
+	request := serverRead(t, r)
+	cancel()
+	note := serverRead(t, r)
+	var params struct{ ID json.RawMessage }
+	if err := json.Unmarshal(note.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if note.Method != "$/cancelRequest" || string(params.ID) != string(*request.ID) {
+		t.Fatalf("cancellation %s %s for request %s", note.Method, note.Params, *request.ID)
+	}
+	if err := <-errs; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled call: %v", err)
+	}
+	serverSend(t, w, map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": nil})
+	go func() { errs <- c.Call("next", nil, nil) }()
+	next := serverRead(t, r)
+	serverSend(t, w, map[string]any{"jsonrpc": "2.0", "id": next.ID, "result": nil})
+	if err := <-errs; err != nil {
+		t.Fatal(err)
 	}
 }
 

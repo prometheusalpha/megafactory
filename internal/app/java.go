@@ -41,7 +41,7 @@ type langServer interface {
 	Change(path string, text javalang.Text) error
 	Save(path string) error
 	Close(path string) error
-	Complete(path string, offset int) (int, []javalang.Item, error)
+	CompleteContext(ctx context.Context, path string, offset int) (int, []javalang.Item, error)
 	Hover(path string, offset int) (int, int, string, error)
 	Definition(path string, offset int) ([]javalang.Location, error)
 	Implementation(path string, offset int) ([]javalang.Location, error)
@@ -114,7 +114,8 @@ type javaService struct {
 	stopping <-chan struct{}
 	// ops sends document notifications in the order they were made,
 	// off the UI thread.
-	ops *docQueue
+	ops              *docQueue
+	cancelCompletion context.CancelFunc
 
 	// project is the project the server is of, or was last started for;
 	// gen names the session, so a stopped one's callbacks are dropped.
@@ -302,6 +303,10 @@ func (a *App) startJava(project string) {
 // holds, and forgets everything it said: the next project starts anew.
 func (a *App) stopJava() {
 	j := &a.java
+	if j.cancelCompletion != nil {
+		j.cancelCompletion()
+		j.cancelCompletion = nil
+	}
 	j.gen++
 	srv, stop, ops, startup := j.srv, j.stop, j.ops, j.startup
 	j.srv, j.stop, j.ops, j.startup = nil, nil, nil, nil
@@ -1012,12 +1017,38 @@ func (a *App) openSpan(at openLine) {
 func (a *App) javaComplete(t *tab, r editor.CompletionRequest) {
 	j := &a.java
 	srv := j.srv
-	if srv == nil || t.ed == nil || !isJavaPath(t.path) {
+	if srv == nil || (!j.syncQueue && j.ops == nil) || t.ed == nil || !isJavaPath(t.path) {
 		return
 	}
+	if j.cancelCompletion != nil {
+		j.cancelCompletion()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	j.cancelCompletion = cancel
+	automatic := !r.Explicit
 	file := a.abs(t.path)
+	// Typing asks before javaFrame sends the edit. Wait for that edit
+	// without holding the document queue while the server computes a list.
+	a.javaChange(t)
+	synced := make(chan struct{})
+	a.javaRun(srv, func(langServer) { close(synced) })
 	a.host.Run(func() func() {
-		start, items, err := srv.Complete(file, r.Offset)
+		if automatic {
+			// Let consecutive keystrokes settle before starting work in JDTLS.
+			timer := time.NewTimer(40 * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				return func() {}
+			}
+		}
+		select {
+		case <-synced:
+		case <-ctx.Done():
+			return func() {}
+		}
+		start, items, err := srv.CompleteContext(ctx, file, r.Offset)
 		if err != nil {
 			return func() {}
 		}
@@ -1026,7 +1057,8 @@ func (a *App) javaComplete(t *tab, r editor.CompletionRequest) {
 			cs[i] = javaCompletion(it)
 		}
 		return func() {
-			if j.srv != srv || !a.tabActive(t) || t.ed.Buffer.Version() != r.Version {
+			if ctx.Err() != nil || j.srv != srv || !a.tabActive(t) || t.ed.Buffer.Version() != r.Version ||
+				t.ed.Selection() != (editor.Selection{Anchor: r.Offset, Head: r.Offset}) {
 				return
 			}
 			t.ed.ShowCompletions(start, cs)
