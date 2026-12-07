@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -741,6 +742,9 @@ func (a *App) addFileTab(rel, name string, data []byte) {
 	// Diagnostics or inlays may build the editor before its first
 	// frame, which takes the style then and not again.
 	ed := &editor.State{Buffer: buf, WrapGuides: []int{120}, Font: code.editorFont(), LineHeight: prefs.EditorLineHeight}
+	if runtime.GOOS == "darwin" {
+		ed.OnInput = (&caretShortcut{editor: ed}).input
+	}
 	t := &tab{path: rel, name: name, ed: ed}
 	a.tabs = append(a.tabs, t)
 	a.active = len(a.tabs) - 1
