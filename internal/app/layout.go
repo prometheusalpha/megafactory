@@ -141,6 +141,9 @@ type App struct {
 	showBottom bool
 	bottomH    float32
 	bottomTab  int
+	// compileFailed is what the last run or debug could not do for compile
+	// errors, as "Couldn't run Demo"; empty when it did or was dismissed.
+	compileFailed string
 
 	terms        []*termTab
 	activeTerm   int

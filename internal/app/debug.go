@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -298,6 +299,7 @@ func (a *App) debugSaved(cfg runcfg.Config) {
 	d.out, d.evals = newRunConsole(cfg.Name, gen), nil
 	d.out.key, d.out.ed.Label = "debug console:"+strconv.Itoa(gen), "Debug output"
 	a.bottomTab, a.showBottom = 1, true
+	a.compileFailed = ""
 	bp, _ := build.Detect(a.project)
 	r := appResolver{app: a, project: a.project, srv: srv, build: bp}
 	a.host.Run(func() func() {
@@ -695,6 +697,13 @@ func (a *App) debugFail(err error) {
 	d.phase, d.err = debugFailed, err
 	d.print(err.Error(), true)
 	a.bottomTab, a.showBottom = 1, true
+	if errors.Is(err, errCompile) {
+		what := "Couldn't debug"
+		if cfg, ok := a.runStore.ByID(d.cfg); ok {
+			what += " " + cfg.Name
+		}
+		a.showCompileErrors(what)
+	}
 }
 
 // debugRestart runs the session's configuration again.

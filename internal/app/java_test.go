@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"megafactory/internal/javalang"
+	"megafactory/internal/runcfg"
 	"megafactory/internal/setup"
 
 	"github.com/egoist/mygo/ui"
@@ -294,6 +295,61 @@ func TestJavaDiagnosticsInProblems(t *testing.T) {
 	}
 	if line := a.tabs[a.active].ed.CursorPos().Line; line != 2 {
 		t.Errorf("caret on line %d, want 2", line)
+	}
+}
+
+// A run that does not compile opens Problems, not a dialog, with errors of
+// files no tab has open, above the warnings.
+func TestCompileErrorsOpenProblems(t *testing.T) {
+	dir := sampleProject(t)
+	a, f, tt := newJavaApp(t, dir)
+	var dialogs []string
+	a.host.ShowError = func(title, detail string) { dialogs = append(dialogs, title+": "+detail) }
+	file := filepath.Join(dir, filepath.FromSlash(demoRel))
+	f.diag(filepath.Join(dir, "A.java"), 0, []javalang.Diagnostic{{Severity: 1, Message: "Unused"}})
+	f.diag(file, 0, []javalang.Diagnostic{{Start: 30, Line: 2, Severity: 0, Message: "Type mismatch"}})
+	f.buildStatus = javalang.BuildWithErrors
+	cfg, err := a.runStore.Upsert(runcfg.Config{Name: "Demo", Kind: runcfg.Application, MainClass: "com.example.demo.DemoApplication", JDK: os.Args[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.startRun(cfg)
+	tt.Frame()
+	if len(dialogs) != 0 {
+		t.Errorf("dialogs %q", dialogs)
+	}
+	if a.bottomTab != 3 || !a.showBottom || !tt.HasText("Problems (2)") || !tt.HasText("Couldn't run Demo: 1 compile error") {
+		t.Fatalf("panel %d (%v): %v", a.bottomTab, a.showBottom, tt.Texts())
+	}
+	if ps := a.java.problems(); ps[0].message != "Type mismatch" {
+		t.Errorf("first problem %+v, want the error", ps[0])
+	}
+	click(t, tt, demoRel+":3")
+	tt.Frame()
+	if len(a.tabs) == 0 || a.tabs[a.active].path != demoRel {
+		t.Fatal("the click did not open the file")
+	}
+	if line := a.tabs[a.active].ed.CursorPos().Line; line != 2 {
+		t.Errorf("caret on line %d, want 2", line)
+	}
+	a.startDebugConfig(cfg)
+	if a.bottomTab != 3 || a.debug.phase != debugFailed {
+		t.Errorf("debug: panel %d, phase %d, want Problems", a.bottomTab, a.debug.phase)
+	}
+	tt.Frame()
+	if !tt.HasText("Couldn't debug Demo: 1 compile error") {
+		t.Errorf("no banner: %v", tt.Texts())
+	}
+	click(t, tt, "Dismiss Compile Errors")
+	tt.Frame()
+	if tt.HasText("Couldn't debug Demo: 1 compile error") || !tt.HasText("Type mismatch") {
+		t.Errorf("dismissed: %v", tt.Texts())
+	}
+	a.startRun(cfg)
+	f.buildStatus = javalang.BuildSucceeded
+	a.startRun(cfg)
+	if a.compileFailed != "" {
+		t.Errorf("the banner %q outlives a run that compiled", a.compileFailed)
 	}
 }
 

@@ -102,6 +102,9 @@ func (a *App) selectRunConfig(id string) {
 	a.saveRunConfigs()
 }
 
+// errCompile is a build that left compile errors, which Problems lists.
+var errCompile = errors.New("the project has compile errors, see Problems")
+
 // appResolver supplies the facts runcfg.Resolve cannot derive. Its methods
 // run off the UI thread, inside host.run's job.
 type appResolver struct {
@@ -167,7 +170,7 @@ func (r appResolver) Classpath(mainClass string) (string, []string, []string, er
 	}
 	switch status {
 	case javalang.BuildWithErrors:
-		return "", nil, nil, errors.New("the project has compile errors, see Problems")
+		return "", nil, nil, errCompile
 	case javalang.BuildFailed:
 		return "", nil, nil, errors.New("the build failed")
 	case javalang.BuildCancelled:
@@ -213,6 +216,7 @@ func (a *App) startRun(cfg runcfg.Config) {
 func (a *App) runSaved(cfg runcfg.Config) {
 	gen := a.bumpRunGen()
 	a.runStarting = gen
+	a.compileFailed = ""
 	project, srv := a.project, a.java.srv
 	bp, _ := build.Detect(project)
 	r := appResolver{app: a, project: project, srv: srv, build: bp}
@@ -224,6 +228,10 @@ func (a *App) runSaved(cfg runcfg.Config) {
 			}
 			a.runStarting = 0
 			if a.project != project {
+				return
+			}
+			if errors.Is(err, errCompile) {
+				a.showCompileErrors("Couldn't run " + cfg.Name)
 				return
 			}
 			if err != nil {

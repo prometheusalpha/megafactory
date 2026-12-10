@@ -124,7 +124,9 @@ type javaService struct {
 	gen     int
 
 	diagnostics map[string]javaFile
-	sent        map[string]sentDoc
+	// listed is problems' answer, nil once diagnostics changed.
+	listed []javaProblem
+	sent   map[string]sentDoc
 
 	// buildChanged says a build file changed since the last import,
 	// which the status bar offers to sync; buildSigs is how they were
@@ -316,7 +318,8 @@ func (a *App) stopJava() {
 	}
 	j.status, j.message, j.err = javaOff, "", nil
 	j.progress, j.downloading = setup.Progress{}, false
-	j.diagnostics = map[string]javaFile{}
+	j.diagnostics, j.listed = map[string]javaFile{}, nil
+	a.compileFailed = ""
 	j.sent = map[string]sentDoc{}
 	j.inlays = map[string][]editor.Inlay{}
 	j.buildChanged = false
@@ -402,6 +405,7 @@ func (a *App) javaTabOpened(t *tab) {
 		if len(moved) == len(f.ds) {
 			f.problems = javaProblems(f.rel, moved, snap)
 			a.java.diagnostics[a.abs(t.path)] = f
+			a.java.listed = nil
 		}
 	}
 	a.setInlays(t)
@@ -564,6 +568,7 @@ func (a *App) javaDiagnostics(file string, version uint64, ds []javalang.Diagnos
 		last := j.sent[file]
 		f.problems = javaProblemsAt(rel, ds, last.snap, last.version > 0)
 	}
+	j.listed = nil
 	if len(ds) == 0 {
 		delete(j.diagnostics, file)
 	} else {
@@ -619,11 +624,12 @@ func javaProblems(rel string, ds []editor.Diagnostic, snap editor.Snapshot) []ja
 	return out
 }
 
-// javaProblemsAt places raw diagnostics in snap, if it is their version's.
+// javaProblemsAt places raw diagnostics in snap, if it is their version's,
+// else on the lines the server named.
 func javaProblemsAt(rel string, ds []javalang.Diagnostic, snap editor.Snapshot, has bool) []javaProblem {
 	out := make([]javaProblem, len(ds))
 	for i, d := range ds {
-		line := 0
+		line := d.Line
 		if has {
 			line = lineAt(snap, d.Start)
 		}
@@ -647,19 +653,25 @@ func lineAt(snap editor.Snapshot, offset int) int {
 	return snap.LineOf(min(max(offset, 0), n-1))
 }
 
-// problems lists what the server says of the project's files, sorted by
-// file, then by place.
+// problems lists what the server says of the project's files, the worst
+// first, then by file and place. A frame asks for it more than once, and a
+// whole project's are many, so the list is kept until they change.
 func (j *javaService) problems() []javaProblem {
-	var out []javaProblem
+	if j.listed != nil {
+		return j.listed
+	}
+	out := []javaProblem{}
 	for _, f := range j.diagnostics {
 		out = append(out, f.problems...)
 	}
 	slices.SortStableFunc(out, func(x, y javaProblem) int {
-		if x.rel != y.rel {
-			return strings.Compare(x.rel, y.rel)
-		}
-		return x.start - y.start
+		return cmp.Or(
+			cmp.Compare(x.severity, y.severity),
+			strings.Compare(x.rel, y.rel),
+			cmp.Compare(x.start, y.start),
+		)
 	})
+	j.listed = out
 	return out
 }
 
@@ -676,29 +688,78 @@ func (a *App) problemsLabel() string {
 // message and place, which a click opens.
 func (a *App) problemsPage(c *ui.Context, k *colors) {
 	ps := a.java.problems()
+	a.compileBanner(c, k, ps)
 	if len(ps) == 0 {
-		placeholder(c, k, "No problems")
+		note := "No problems"
+		if a.compileFailed != "" {
+			note = "The Java language server reports no errors now"
+		}
+		placeholder(c, k, note)
 		return
 	}
-	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).Padding(6).Gap(1).Children(func() {
-			for i, p := range ps {
-				c.Key(fmt.Sprintf("%s:%d:%d", p.rel, p.start, i))
-				loc := fmt.Sprintf("%s:%d", p.rel, p.line+1)
-				row := ui.Row(c).Height(24).Gap(8).Padding(0, 8).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(loc)
+	ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(6).Children(func() {
+		ui.List(c, nil, len(ps)).Grow(1).MinHeight(0).FillWidth().Rows(func(r ui.ListRow) {
+			p, c := ps[r.Index], r.Context
+			loc := fmt.Sprintf("%s:%d", p.rel, p.line+1)
+			if p.rel == "." {
+				// The project itself, as its build path: no file to open.
+				loc = filepath.Base(a.project)
+			}
+			row := ui.Row(c).FillWidth().Height(24).Gap(8).Padding(0, 8).AlignItems(ui.Center).Radius(6).Label(loc)
+			if p.rel != "." {
+				row.Cursor(ui.CursorPointer).Role(ui.RoleButton)
 				if row.Hovered() {
 					row.Background(k.hover)
 				}
-				row.Children(func() {
-					ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(severityColor(c, p.severity))
-					ui.Text(c, p.message).FontSize(12.5).TextColor(k.text).SingleLine().Ellipsis("…")
-					ui.Spacer(c)
-					ui.Text(c, loc).FontSize(11.5).TextColor(k.textFaint).SingleLine()
-				})
 				row.OnClick(func() { a.openAt(p.rel, p.line) })
 			}
+			row.Children(func() {
+				ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(severityColor(c, p.severity))
+				ui.Text(c, p.message).FontSize(12.5).TextColor(k.text).SingleLine().Ellipsis("…")
+				ui.Spacer(c)
+				ui.Text(c, loc).FontSize(11.5).TextColor(k.textFaint).SingleLine()
+			})
 		})
+	})
+}
+
+// showCompileErrors opens the Problems panel, where a run or debug that did
+// not compile says why.
+func (a *App) showCompileErrors(what string) {
+	a.compileFailed = what
+	a.bottomTab, a.showBottom = 3, true
+}
+
+// compileBanner says above the problems what they kept from running, until
+// the next run or its x.
+func (a *App) compileBanner(c *ui.Context, k *colors, ps []javaProblem) {
+	if a.compileFailed == "" {
+		return
+	}
+	n := 0
+	for _, p := range ps {
+		if p.severity == editor.SeverityError {
+			n++
+		}
+	}
+	text := a.compileFailed + ": "
+	switch n {
+	case 0:
+		text += "the project has compile errors"
+	case 1:
+		text += "1 compile error"
+	default:
+		text += fmt.Sprintf("%d compile errors", n)
+	}
+	danger := c.Theme().Danger
+	ui.Row(c).Height(30).Shrink(0).Gap(8).Margin(6, 6, 0, 6).Padding(0, 4, 0, 8).AlignItems(ui.Center).Radius(8).
+		Background(danger.Alpha(0.14)).Children(func() {
+		ui.Icon(c, icon("circle-alert")).Size(14, 14).Shrink(0).TextColor(danger)
+		ui.Text(c, text).FontSize(12.5).FontWeight(600).TextColor(danger).SingleLine().Ellipsis("…")
+		ui.Spacer(c)
+		if iconButton(c, k, "x", "Dismiss Compile Errors", 22, 13).Clicked() {
+			a.compileFailed = ""
+		}
 	})
 }
 
