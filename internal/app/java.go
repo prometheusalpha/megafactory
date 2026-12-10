@@ -298,6 +298,7 @@ func (a *App) startJava(project string) {
 				j.ops = newDocQueue()
 			}
 			a.javaOpenTabs()
+			a.refreshMainClasses()
 		}
 	})
 }
@@ -511,6 +512,7 @@ func (a *App) javaFrame() {
 // javaSetStatus maps the server's status to the status bar.
 func (a *App) javaSetStatus(st javalang.Status, message string) {
 	j := &a.java
+	prev := j.status
 	j.message = message
 	switch st {
 	case javalang.StatusStarting:
@@ -534,6 +536,9 @@ func (a *App) javaSetStatus(st javalang.Status, message string) {
 	}
 	if st != javalang.StatusStarting {
 		j.progress, j.downloading = setup.Progress{}, false
+	}
+	if j.status != prev && (j.status == javaOnline || j.status == javaReady || j.status == javaProjectIssues) {
+		a.refreshMainClasses()
 	}
 }
 

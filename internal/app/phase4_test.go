@@ -150,7 +150,7 @@ func TestRunConfigDuplicateAndDelete(t *testing.T) {
 	a.saveRunConfigs()
 	a.runEdit = &runEditState{open: true, sel: cfg.ID}
 	tt.Frame()
-	click(t, tt, "Duplicate")
+	menu(t, tt, "App", "Duplicate")
 	tt.Frame()
 	if len(a.runStore.All()) != 2 {
 		t.Fatalf("configs after duplicate %v", a.runStore.All())
@@ -164,9 +164,7 @@ func TestRunConfigDuplicateAndDelete(t *testing.T) {
 	if copyID == "" {
 		t.Fatal("no copied config")
 	}
-	a.runEdit.sel = copyID
-	tt.Frame()
-	click(t, tt, "Delete")
+	menu(t, tt, "App (copy)", "Delete")
 	tt.Frame()
 	if len(a.runStore.All()) != 1 {
 		t.Errorf("configs after delete %v", a.runStore.All())
@@ -510,7 +508,7 @@ func TestDeletingSelectedConfigReselects(t *testing.T) {
 	a.saveRunConfigs()
 	a.runEdit = &runEditState{open: true, sel: one.ID}
 	tt.Frame()
-	click(t, tt, "Delete")
+	menu(t, tt, "One", "Delete")
 	tt.Frame()
 	if a.runConfig == one.ID {
 		t.Errorf("selection still points at the deleted config")
@@ -565,6 +563,7 @@ func TestRunConfigCancelRevertsDraft(t *testing.T) {
 	a.editConfigurations()
 	tt.Frame()
 	a.runEdit.draft.Command = "echo edited"
+	tt.Frame()
 	click(t, tt, "Cancel")
 	tt.Frame()
 	if a.runEdit.draft.Command != "echo 1" {

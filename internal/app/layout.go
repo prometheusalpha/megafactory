@@ -160,6 +160,11 @@ type App struct {
 	// runStarting is the generation of the run being started, 0 for none.
 	runStarting int
 	mainClasses []javalang.MainClass
+	// mainClassesSeq names the last load of mainClasses, so an older one's
+	// answer is dropped.
+	mainClassesSeq  int
+	mainClassesBusy bool
+	mainClassesErr  error
 
 	recent  []string // the projects opened last, the most recent first
 	sess    sessionState
@@ -311,6 +316,7 @@ func (a *App) View(c *ui.Context) {
 	a.findInFilesView(c, k)
 	a.branchPickerView(c, k)
 	a.runConfigsDialog(c, k)
+	toastsView(c, k)
 }
 
 // divider sits in the gap between two cards and resizes the one whose

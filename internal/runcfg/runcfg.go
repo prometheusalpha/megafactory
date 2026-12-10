@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -80,6 +81,10 @@ type Field struct {
 	Multi bool // a textarea instead of a line input
 	Pick  bool // a main-class picker fed by javalang.ResolveMainClasses
 	Env   bool // a name/value table; the text is one KEY=value per line
+	// Section heads the field among its neighbors in the editor, and Hint
+	// says what leaving it empty means.
+	Section string
+	Hint    string
 }
 
 // Spec is a kind's descriptor, derived from table.
@@ -337,41 +342,43 @@ func envMap(s string) map[string]string {
 
 func appFields() []Field {
 	return []Field{
-		{Label: "Main class", Ptr: func(c *Config) *string { return &c.MainClass }, Pick: true},
-		{Label: "Module", Ptr: func(c *Config) *string { return &c.Module }},
-		{Label: "Program arguments", Ptr: func(c *Config) *string { return &c.ProgramArgs }, Multi: true},
-		{Label: "VM options", Ptr: func(c *Config) *string { return &c.VMOptions }, Multi: true},
-		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true},
-		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }},
-		{Label: "JDK", Ptr: func(c *Config) *string { return &c.JDK }},
+		{Label: "Main class", Ptr: func(c *Config) *string { return &c.MainClass }, Pick: true, Section: "Run", Hint: "Choose a main class"},
+		{Label: "Program arguments", Ptr: func(c *Config) *string { return &c.ProgramArgs }, Multi: true, Section: "Run", Hint: "None"},
+		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true, Section: "Run", Hint: "Paste A=1;B=2"},
+		{Label: "VM options", Ptr: func(c *Config) *string { return &c.VMOptions }, Multi: true, Section: "Java", Hint: "None"},
+		{Label: "JDK", Ptr: func(c *Config) *string { return &c.JDK }, Section: "Java", Hint: "Project default"},
+		{Label: "Module", Ptr: func(c *Config) *string { return &c.Module }, Section: "Java", Hint: "Classpath"},
+		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }, Section: "Java", Hint: "Project root"},
 	}
 }
 
 func springFields() []Field {
-	return append(appFields(), Field{Label: "Active profiles", Ptr: func(c *Config) *string { return &c.Profiles }})
+	app := appFields()
+	profiles := Field{Label: "Active profiles", Ptr: func(c *Config) *string { return &c.Profiles }, Section: "Run", Hint: "None"}
+	return slices.Insert(app, 1, profiles)
 }
 
 func mavenFields() []Field {
 	return []Field{
-		{Label: "Goals", Ptr: func(c *Config) *string { return &c.Goals }, Multi: true},
-		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true},
-		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }},
+		{Label: "Goals", Ptr: func(c *Config) *string { return &c.Goals }, Multi: true, Section: "Run", Hint: "clean install"},
+		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true, Section: "Run", Hint: "Paste A=1;B=2"},
+		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }, Section: "Run", Hint: "Project root"},
 	}
 }
 
 func gradleFields() []Field {
 	return []Field{
-		{Label: "Tasks", Ptr: func(c *Config) *string { return &c.Tasks }, Multi: true},
-		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true},
-		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }},
+		{Label: "Tasks", Ptr: func(c *Config) *string { return &c.Tasks }, Multi: true, Section: "Run", Hint: "bootRun"},
+		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true, Section: "Run", Hint: "Paste A=1;B=2"},
+		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }, Section: "Run", Hint: "Project root"},
 	}
 }
 
 func shellFields() []Field {
 	return []Field{
-		{Label: "Command", Ptr: func(c *Config) *string { return &c.Command }, Multi: true},
-		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true},
-		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }},
+		{Label: "Command", Ptr: func(c *Config) *string { return &c.Command }, Multi: true, Section: "Run", Hint: "./start.sh"},
+		{Label: "Environment", Ptr: func(c *Config) *string { return &c.Env }, Env: true, Section: "Run", Hint: "Paste A=1;B=2"},
+		{Label: "Working directory", Ptr: func(c *Config) *string { return &c.WorkingDir }, Section: "Run", Hint: "Project root"},
 	}
 }
 
