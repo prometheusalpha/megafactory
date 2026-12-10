@@ -38,10 +38,11 @@ type node struct {
 
 // tab is an open file, or the settings page, which has no editor.
 type tab struct {
-	path     string
-	name     string
-	ed       *editor.State
-	markdown markdownPreview
+	path          string
+	name          string
+	ed            *editor.State
+	markdown      markdownPreview
+	caretShortcut caretShortcut
 	// Diff tabs have no ed; they show a DiffState instead.
 	diff       *editor.DiffState
 	diffRel    string
@@ -864,10 +865,10 @@ func (a *App) sourceEditor(c *ui.Context, k *colors, t *tab) {
 	if prefs.GutterBlame && a.git.ok {
 		ui.Row(c).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			a.blameGutter(c, k, t)
-			editor.View(c, t.ed).Grow(1).MinHeight(0).AutoFocus()
+			t.editorView(c).Grow(1).MinHeight(0)
 		})
 	} else {
-		editor.View(c, t.ed).Grow(1).MinHeight(0).FillWidth().AutoFocus()
+		t.editorView(c).Grow(1).MinHeight(0).FillWidth()
 	}
 }
 
