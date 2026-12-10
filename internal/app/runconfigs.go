@@ -16,8 +16,6 @@ import (
 	"megafactory/internal/runcfg"
 	"megafactory/internal/runner"
 	"megafactory/internal/setup"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // runEditState is the Edit Configurations dialog. A draft is edited in
@@ -29,6 +27,9 @@ type runEditState struct {
 	editing bool
 	adding  bool
 	err     string
+	// unwritten says the last save did not reach the file, so Save stays
+	// enabled to try again though the store has the draft.
+	unwritten bool
 	// stashed keeps the unsaved draft of a config the user switched away
 	// from, so moving between configs does not cost them their edits.
 	stashed map[string]runcfg.Config
@@ -79,16 +80,20 @@ func (a *App) loadRunConfigs() {
 	}
 	a.runStore = s
 	a.runConfig = s.Selected()
-	a.mainClasses = nil
+	a.mainClasses, a.mainClassesErr, a.mainClassesBusy = nil, nil, false
+	a.mainClassesSeq++
 }
 
-func (a *App) saveRunConfigs() {
+// saveRunConfigs writes the file, and reports whether it did.
+func (a *App) saveRunConfigs() bool {
 	if a.runStore == nil {
-		return
+		return false
 	}
 	if err := a.runStore.Save(a.runPath()); err != nil {
 		a.host.ShowError("Couldn't save megafactory_run.json", err.Error())
+		return false
 	}
+	return true
 }
 
 // selectRunConfig keeps the toolbar selection and the file's selected id
@@ -101,6 +106,9 @@ func (a *App) selectRunConfig(id string) {
 	a.runStore.Select(id)
 	a.saveRunConfigs()
 }
+
+// errCompile is a build that left compile errors, which Problems lists.
+var errCompile = errors.New("the project has compile errors, see Problems")
 
 // appResolver supplies the facts runcfg.Resolve cannot derive. Its methods
 // run off the UI thread, inside host.run's job.
@@ -167,7 +175,7 @@ func (r appResolver) Classpath(mainClass string) (string, []string, []string, er
 	}
 	switch status {
 	case javalang.BuildWithErrors:
-		return "", nil, nil, errors.New("the project has compile errors, see Problems")
+		return "", nil, nil, errCompile
 	case javalang.BuildFailed:
 		return "", nil, nil, errors.New("the build failed")
 	case javalang.BuildCancelled:
@@ -213,6 +221,7 @@ func (a *App) startRun(cfg runcfg.Config) {
 func (a *App) runSaved(cfg runcfg.Config) {
 	gen := a.bumpRunGen()
 	a.runStarting = gen
+	a.compileFailed = ""
 	project, srv := a.project, a.java.srv
 	bp, _ := build.Detect(project)
 	r := appResolver{app: a, project: project, srv: srv, build: bp}
@@ -224,6 +233,10 @@ func (a *App) runSaved(cfg runcfg.Config) {
 			}
 			a.runStarting = 0
 			if a.project != project {
+				return
+			}
+			if errors.Is(err, errCompile) {
+				a.showCompileErrors("Couldn't run " + cfg.Name)
 				return
 			}
 			if err != nil {
@@ -356,19 +369,41 @@ func (a *App) editConfigurations() {
 	a.loadMainClasses()
 }
 
+// loadMainClasses asks the server for the classes the main class picker
+// offers. The server may not be up yet, or fail while it imports, so
+// refreshMainClasses asks again as its state changes.
 func (a *App) loadMainClasses() {
 	srv, gen := a.java.srv, a.java.gen
 	if srv == nil {
 		return
 	}
+	a.mainClassesSeq++
+	seq := a.mainClassesSeq
+	a.mainClassesBusy = true
 	a.host.Run(func() func() {
 		cs, err := srv.ResolveMainClasses()
 		return func() {
-			if a.java.gen == gen && err == nil {
+			if a.mainClassesSeq != seq {
+				return
+			}
+			a.mainClassesBusy = false
+			if a.java.gen != gen {
+				return
+			}
+			a.mainClassesErr = err
+			if err == nil {
 				a.mainClasses = cs
 			}
 		}
 	})
+}
+
+// refreshMainClasses loads the main classes again while the dialog that
+// shows them is open.
+func (a *App) refreshMainClasses() {
+	if a.runEdit != nil {
+		a.loadMainClasses()
+	}
 }
 
 func specFor(kind runcfg.Kind) runcfg.Spec {
@@ -378,199 +413,4 @@ func specFor(kind runcfg.Kind) runcfg.Spec {
 		}
 	}
 	return runcfg.Specs()[0]
-}
-
-// runConfigsDialog adds, edits, duplicates and deletes configurations, and
-// is the only place a config is written from the UI.
-func (a *App) runConfigsDialog(c *ui.Context, k *colors) {
-	e := a.runEdit
-	if e == nil {
-		return
-	}
-	ui.DialogBase(c.Key("run-configs"), &e.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.28))
-		// One size, and clipped: the form scrolls inside it rather than
-		// growing the dialog past the window and painting over it.
-		panel.Width(680).Height(520).Clip().Padding(12).Gap(10).Radius(14).
-			Background(k.dialog).Border(1, k.panelBorder).Shadow(0, 12, 40, 0, k.shadowFocused).
-			Label("Run Configurations")
-		panel.Children(func() {
-			ui.Row(c).Height(30).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Run Configurations").FontSize(14).FontWeight(600).TextColor(k.text)
-				ui.Spacer(c)
-				if iconButton(c, k, "x", "Close", 26, 15).Clicked() {
-					e.open = false
-				}
-			})
-			ui.Row(c).Grow(1).MinHeight(0).Gap(10).AlignItems(ui.Stretch).Children(func() {
-				a.runConfigList(c, k, e)
-				a.runConfigForm(c, k, e)
-			})
-			a.runEditFooter(c, k, e)
-			a.runEnvDialog(c, k, e)
-		})
-	})
-	if !e.open {
-		a.runEdit = nil
-	}
-}
-
-// runEditFooter is the dialog's last row: what failed to save, and the
-// buttons that keep or drop the draft.
-func (a *App) runEditFooter(c *ui.Context, k *colors, e *runEditState) {
-	ui.Row(c).Height(30).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-		if e.err != "" {
-			ui.Text(c, e.err).FontSize(12).TextColor(c.Theme().Danger).SingleLine().Ellipsis("…")
-		}
-		ui.Spacer(c)
-		if !e.editing {
-			return
-		}
-		if textButton(c, k, "Save").Clicked() {
-			a.saveRunDraft(e)
-		}
-		if textButton(c, k, "Cancel").Clicked() {
-			// Not editing, or pickRunConfig would stash the very draft being dropped.
-			e.editing = false
-			delete(e.stashed, e.sel)
-			a.pickRunConfig(e, e.sel)
-		}
-	})
-}
-
-// saveRunDraft writes the draft, and keeps the dialog on the saved
-// configuration, or on nothing when it could not be saved.
-func (a *App) saveRunDraft(e *runEditState) {
-	cfg, err := a.runStore.Upsert(e.draft)
-	if err != nil {
-		e.err = err.Error()
-		return
-	}
-	delete(e.stashed, cfg.ID)
-	e.sel, e.draft, e.editing, e.err = cfg.ID, cfg, true, ""
-	if a.runConfig == "" {
-		a.selectRunConfig(cfg.ID)
-	} else {
-		a.saveRunConfigs()
-	}
-}
-
-func (a *App) runConfigList(c *ui.Context, k *colors, e *runEditState) {
-	ui.Column(c).Width(230).MinHeight(0).Gap(2).Children(func() {
-		ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			for _, cfg := range a.runStore.All() {
-				c.Key(cfg.ID)
-				on := cfg.ID == e.sel
-				row := ui.Row(c).Height(28).Padding(0, 8).AlignItems(ui.Center).Radius(8).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(cfg.Name)
-				if on {
-					row.Background(k.selected)
-				} else if row.Hovered() {
-					row.Background(k.hover)
-				}
-				row.Children(func() {
-					ui.Icon(c, icon("play")).Size(12, 12).TextColor(k.iconMuted)
-					ui.Text(c, cfg.Name).FontSize(12.5).TextColor(k.text).SingleLine()
-				})
-				row.OnClick(func() { a.pickRunConfig(e, cfg.ID) })
-			}
-		})
-		ui.Row(c).Gap(4).Children(func() {
-			if textButton(c, k, "Add").Clicked() {
-				e.stash()
-				e.sel, e.adding, e.editing, e.err = "", true, false, ""
-			}
-			if textButton(c, k, "Duplicate").Clicked() && e.sel != "" {
-				if _, err := a.runStore.Duplicate(e.sel); err == nil {
-					a.saveRunConfigs()
-				}
-			}
-			if textButton(c, k, "Delete").Clicked() && e.sel != "" {
-				a.runStore.Delete(e.sel)
-				delete(e.stashed, e.sel)
-				a.runConfig = a.runStore.Selected()
-				e.editing = false
-				a.pickRunConfig(e, a.runConfig)
-				a.saveRunConfigs()
-			}
-		})
-	})
-}
-
-func (a *App) runConfigForm(c *ui.Context, k *colors, e *runEditState) {
-	ui.Column(c).Grow(1).MinHeight(0).Gap(6).FillWidth().Children(func() {
-		switch {
-		case e.adding:
-			ui.Text(c, "New configuration").FontSize(12).TextColor(k.textMuted)
-			for _, sp := range runcfg.Specs() {
-				c.Key(string(sp.Kind))
-				row := ui.Row(c).Height(28).Padding(0, 8).AlignItems(ui.Center).Radius(8).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(sp.Label)
-				if row.Hovered() {
-					row.Background(k.hover)
-				}
-				row.Children(func() { ui.Text(c, sp.Label).FontSize(12.5).TextColor(k.text) })
-				row.OnClick(func() {
-					e.draft = runcfg.Config{Kind: sp.Kind, Name: "New " + sp.Label}
-					e.adding, e.editing, e.err = false, true, ""
-				})
-			}
-		case e.editing:
-			a.runConfigFields(c, k, e)
-		default:
-			if _, ok := a.runStore.ByID(e.sel); ok {
-				// Open with no form yet, e.g. the dialog was made around a
-				// selection: show it rather than ask for an Edit click.
-				a.pickRunConfig(e, e.sel)
-				a.runConfigFields(c, k, e)
-			} else {
-				ui.Text(c, "Select a configuration, or add one.").FontSize(12).TextColor(k.textMuted)
-			}
-		}
-	})
-}
-
-// fieldLook gives a field the chrome a dialog needs: the Base widgets come
-// without any, which would leave a dialog's fields invisible on its face.
-func fieldLook(k *colors, e ui.Element) ui.Element {
-	return e.Background(k.hover).Border(0.5, k.panelBorder).Radius(6)
-}
-
-func (a *App) runConfigFields(c *ui.Context, k *colors, e *runEditState) {
-	ui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Padding(0, 14, 0, 0).Children(func() {
-		ui.Column(c).Gap(6).FillWidth().Children(func() {
-			ui.Text(c, "Name").FontSize(11.5).TextColor(k.textMuted)
-			fieldLook(k, ui.TextInputBase(c, &e.draft.Name).Label("Name").FontSize(12.5).TextColor(k.text).
-				FillWidth().Height(26).Padding(0, 8))
-			for _, f := range specFor(e.draft.Kind).Fields {
-				ui.Text(c, f.Label).FontSize(11.5).TextColor(k.textMuted)
-				switch {
-				case f.Pick:
-					sel := ui.SelectBase(c, f.Ptr(&e.draft))
-					fieldLook(k, sel.Trigger.Row().Height(26).FillWidth().Padding(0, 8).
-						Label(f.Label).Children(func() {
-						ui.Text(c, *f.Ptr(&e.draft)).FontSize(12.5).TextColor(k.text).SingleLine()
-					}))
-					sel.Popup(func(panel ui.Element) {
-						panel.Padding(4).MinWidth(240).Radius(10).Background(k.panel).Border(1, k.panelBorder)
-						for _, m := range a.mainClasses {
-							item := sel.Item(m.MainClass).Row().Height(26).Padding(0, 8).Radius(6)
-							if item.Highlighted() {
-								item.Background(k.selected)
-							}
-							item.Children(func() { ui.Text(c, m.MainClass).FontSize(12.5).TextColor(k.text).SingleLine() })
-						}
-					})
-				case f.Env:
-					a.runEnvField(c, k, e)
-				case f.Multi:
-					fieldLook(k, ui.TextAreaBase(c, f.Ptr(&e.draft)).Label(f.Label).FontSize(12.5).TextColor(k.text).
-						Height(56).FillWidth().Padding(6, 8))
-				default:
-					fieldLook(k, ui.TextInputBase(c, f.Ptr(&e.draft)).Label(f.Label).FontSize(12.5).TextColor(k.text).
-						FillWidth().Height(26).Padding(0, 8))
-				}
-			}
-		})
-	})
 }

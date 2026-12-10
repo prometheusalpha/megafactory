@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -40,10 +41,13 @@ type Text interface {
 // the text it was reported for.
 type Diagnostic struct {
 	Start, End int
-	Severity   int
-	Message    string
-	Source     string
-	Code       string
+	// Line is the 0-based line the server named, for a file whose text
+	// the editor does not hold.
+	Line     int
+	Severity int
+	Message  string
+	Source   string
+	Code     string
 }
 
 // Status is how far the server is in bringing the project up.
@@ -90,6 +94,8 @@ type Session struct {
 	conn        *lsp.Conn
 	incremental bool
 	docs        map[string]*document
+	// reported are the files with problems, as last published.
+	reported    map[string]bool
 	diagnostics func(path string, version uint64, ds []Diagnostic)
 	status      func(Status, string)
 	// impls are the answers to Implementation, kept as the server takes
@@ -148,7 +154,7 @@ func (d *document) with(text Text) *document {
 // New is a session with no server yet. Attach connects it after
 // jdtls.Start has completed.
 func New() *Session {
-	return &Session{docs: map[string]*document{}}
+	return &Session{docs: map[string]*document{}, reported: map[string]bool{}}
 }
 
 // Attach connects the session to the server's connection, with the raw
@@ -609,15 +615,31 @@ func (s *Session) publish(raw json.RawMessage) {
 		}
 	}
 	handler := s.diagnostics
+	// An import publishes every file of the project, most with no problems
+	// to show or to clear.
+	clean := len(p.Diagnostics) == 0
+	skip := clean && doc == nil && !s.reported[path]
+	if clean {
+		delete(s.reported, path)
+	} else {
+		s.reported[path] = true
+	}
 	s.mu.Unlock()
-	if text == nil || handler == nil {
+	if skip || handler == nil {
 		return
+	}
+	if text == nil {
+		// A file not open: its text is the disk's. One that can't be read,
+		// as the project's folder, still has problems to show.
+		src, _ := os.ReadFile(path)
+		text = newRawText(src)
 	}
 	ds := make([]Diagnostic, len(p.Diagnostics))
 	for i, d := range p.Diagnostics {
 		ds[i] = Diagnostic{
 			Start:    offsetAt(text, d.Range.Start.Line, d.Range.Start.Character),
 			End:      offsetAt(text, d.Range.End.Line, d.Range.End.Character),
+			Line:     d.Range.Start.Line,
 			Severity: severity(d.Severity),
 			Message:  d.Message,
 			Source:   d.Source,

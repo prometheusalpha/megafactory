@@ -320,6 +320,51 @@ func TestDiagnosticsUseTheVersionTheyName(t *testing.T) {
 	}
 }
 
+// A build reports files no tab has open: their text is the disk's, and a
+// later clean report clears them.
+func TestDiagnosticsOfAFileNotOpen(t *testing.T) {
+	h := newHarness(t, `{}`)
+	path := filepath.Join(t.TempDir(), "B.java")
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan []Diagnostic, 4)
+	h.session.SetHandlers(func(p string, version uint64, ds []Diagnostic) {
+		if p != path || version != 0 {
+			t.Errorf("reported %s at version %d", p, version)
+		}
+		got <- ds
+	}, nil)
+	report := func(ds ...map[string]any) []Diagnostic {
+		t.Helper()
+		if ds == nil {
+			ds = []map[string]any{}
+		}
+		h.remote.Notify("textDocument/publishDiagnostics", map[string]any{"uri": fileURI(path), "diagnostics": ds})
+		select {
+		case ds := <-got:
+			return ds
+		case <-time.After(2 * time.Second):
+			t.Fatal("no diagnostics")
+			return nil
+		}
+	}
+	ds := report(map[string]any{
+		"range": map[string]any{
+			"start": map[string]int{"line": 2, "character": 0},
+			"end":   map[string]int{"line": 2, "character": 5},
+		},
+		"severity": 1,
+		"message":  "bad",
+	})
+	if len(ds) != 1 || ds[0].Start != 8 || ds[0].End != 13 || ds[0].Line != 2 || ds[0].Message != "bad" {
+		t.Errorf("diagnostics %+v", ds)
+	}
+	if ds := report(); len(ds) != 0 {
+		t.Errorf("not cleared: %+v", ds)
+	}
+}
+
 func TestStatusMapping(t *testing.T) {
 	h := newHarness(t, `{}`)
 	type update struct {

@@ -3,6 +3,7 @@ package runcfg
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -164,7 +165,7 @@ func TestSpecsCoverEveryKindWithFields(t *testing.T) {
 		}
 	}
 	spring := table[SpringBoot].fields()
-	if spring[len(spring)-1].Label != "Active profiles" {
+	if !slices.ContainsFunc(spring, func(f Field) bool { return f.Label == "Active profiles" }) {
 		t.Errorf("spring boot lost its profiles field: %v", spring)
 	}
 }

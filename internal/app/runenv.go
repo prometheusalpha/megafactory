@@ -14,29 +14,29 @@ const envNameW = 190
 // pasted A=1;B=2, and a button for the table. The input's text is derived
 // from the draft too, and only re-derived when the draft changed elsewhere,
 // so typing in it is not reformatted under the cursor.
-func (a *App) runEnvField(c *ui.Context, k *colors, e *runEditState) {
+func (a *App) runEnvField(c *ui.Context, d *dialogLook, e *runEditState, hint string) {
 	if e.envTextSrc != e.draft.Env {
 		e.envText, e.envTextSrc = runcfg.EnvSemicolons(runcfg.ParseEnv(e.draft.Env)), e.draft.Env
 	}
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		in := ui.TextInputBase(c, &e.envText).Label("Environment").Placeholder("Paste A=1;B=2").
-			FontSize(12.5).TextColor(k.text).Grow(1).Height(26).Padding(0, 8)
-		fieldLook(k, in)
+	fieldLook(d, ui.Row(c).Grow(1).MinWidth(0).Height(fieldH).Padding(0, 3, 0, 9).Gap(6).AlignItems(ui.Center)).Children(func() {
+		in := ui.TextInputBase(c, &e.envText).Label("Environment").Placeholder(hint).
+			Font(code.family()).FontSize(12).TextColor(d.text).Grow(1).MinWidth(0)
 		if in.Changed() {
 			e.draft.Env = runcfg.JoinEnv(runcfg.ParseEnvText(e.envText))
 			e.envTextSrc = e.draft.Env
 		}
-		if textButton(c, k, "Edit…").Clicked() {
+		if textButton(c, &d.colors, "Edit…").Shrink(0).Clicked() {
 			e.envOpen = true
 		}
 	})
 }
 
 // runEnvDialog is the table in a modal over the Run Configurations dialog.
-func (a *App) runEnvDialog(c *ui.Context, k *colors, e *runEditState) {
+func (a *App) runEnvDialog(c *ui.Context, d *dialogLook, e *runEditState) {
 	if !e.envOpen {
 		return
 	}
+	k := &d.colors
 	ui.DialogBase(c.Key("run-env"), &e.envOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.28))
 		panel.Width(620).Height(440).Clip().Padding(12).Gap(10).Radius(14).
@@ -55,7 +55,7 @@ func (a *App) runEnvDialog(c *ui.Context, k *colors, e *runEditState) {
 			})
 			ui.Row(c).Height(30).Shrink(0).AlignItems(ui.Center).Children(func() {
 				ui.Spacer(c)
-				if textButton(c, k, "Done").Clicked() {
+				if primaryButton(c, d, "Done", true).Clicked() {
 					e.envOpen = false
 				}
 			})

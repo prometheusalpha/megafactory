@@ -19,10 +19,11 @@ const (
 )
 
 type markdownPreview struct {
-	mode    markdownMode
-	buffer  *editor.Buffer
-	version uint64
-	text    string
+	mode     markdownMode
+	buffer   *editor.Buffer
+	snapshot editor.Snapshot
+	text     string
+	scroll   markdownScroll
 }
 
 func isMarkdownFile(path string) bool {
@@ -77,17 +78,34 @@ func (a *App) markdownEditor(c *ui.Context, k *colors, t *tab) {
 		if mode != markdownSource {
 			p := &t.markdown
 			buf := t.ed.Buffer
-			if p.buffer != buf || p.version != buf.Version() {
-				snap := buf.Snapshot()
-				p.buffer, p.version, p.text = buf, snap.Version(), snap.String()
+			changed := p.buffer != buf || p.snapshot.Version() != buf.Version()
+			if changed {
+				p.buffer, p.snapshot = buf, buf.Snapshot()
+				p.text = p.snapshot.String()
 			}
-			ui.Scroll(c.Key("preview")).Basis(0).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().Padding(20, 24).AlignItems(ui.Center).Children(func() {
-					markdown.View(c, p.text, &markdown.Options{Theme: &markdown.Theme{
-						Text: k.text, Muted: k.textMuted, CodeFont: code.family(), CodeColors: t.ed.Theme,
-					}}).FillWidth().MaxWidth(720)
+			if changed || mode != markdownSplit {
+				p.scroll.synced = false
+				p.scroll.retriedLayout = false
+			}
+			ui.Scroll(c.Key("preview")).TrackScroll(&p.scroll.preview).Basis(0).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+				content := ui.Column(c).FillWidth().Padding(20, 24).AlignItems(ui.Center)
+				bounds := content.LayoutBounds()
+				options := markdown.Options{Theme: &markdown.Theme{
+					Text: k.text, Muted: k.textMuted, CodeFont: code.family(), CodeColors: t.ed.Theme,
+				}}
+				if mode == markdownSplit {
+					options.Block = p.scroll.markBlocks(t.ed, p.snapshot, bounds.Y)
+				}
+				content.Children(func() {
+					markdown.View(c, p.text, &options).FillWidth().MaxWidth(720)
 				})
+				if mode == markdownSplit {
+					p.scroll.sync(c, t.ed, bounds, p.snapshot.LineCount())
+				}
 			})
+		} else {
+			t.markdown.scroll.synced = false
+			t.markdown.scroll.retriedLayout = false
 		}
 	})
 }
