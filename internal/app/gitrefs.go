@@ -23,8 +23,9 @@ type branchPicker struct {
 	newName  string
 	// recent is what the reflog says HEAD moved to, newest first; it fills in
 	// after the dialog is already open.
-	recent    []string
-	worktrees []git.Worktree
+	recent          []string
+	worktrees       []git.Worktree
+	worktreesLoaded bool
 	// toggled holds the folders and sections the user flipped away from
 	// their default (see openByDefault).
 	toggled map[string]bool
@@ -84,6 +85,7 @@ func (a *App) openBranchPicker() {
 			a.git.refs = refs
 			p.recent = recent
 			p.worktrees = worktrees
+			p.worktreesLoaded = worktreeErr == nil
 		}
 	})
 }
@@ -103,8 +105,33 @@ func (a *App) pickerChoose(p *branchPicker, it pickerItem) {
 	case it.action == "worktree":
 		a.git.picker = nil
 		a.switchProject(it.path)
+	case it.kind == itemRef && (it.ref.Kind == git.LocalBranch || it.ref.Kind == git.RemoteBranch):
+		a.checkoutBranchFromPicker(p, it.ref)
 	default:
 		a.checkoutRef(it.ref)
+	}
+}
+
+func (a *App) checkoutBranchFromPicker(p *branchPicker, ref git.Ref) {
+	if !p.worktreesLoaded || len(p.worktrees) == 0 {
+		a.host.ShowError("Couldn't check out branch", "The worktree list is not available yet.")
+		return
+	}
+	main := p.worktrees[0].Path
+	if main == a.git.repo.Dir {
+		a.checkoutRef(ref)
+		return
+	}
+	project := a.project
+	proceed := func() {
+		if a.project != project {
+			return
+		}
+		a.OpenProject(main)
+		a.runCheckoutIn(git.Repo{Dir: main}, &checkoutPrompt{ref: ref})
+	}
+	if !a.askToSave(a.tabs, proceed) {
+		proceed()
 	}
 }
 
@@ -265,7 +292,11 @@ func (a *App) checkoutRevision(rev string) {
 }
 
 func (a *App) runCheckout(p *checkoutPrompt) {
-	repo, project := a.git.repo, a.project
+	a.runCheckoutIn(a.git.repo, p)
+}
+
+func (a *App) runCheckoutIn(repo git.Repo, p *checkoutPrompt) {
+	project := a.project
 	a.host.Run(func() func() {
 		err := p.run(repo)
 		var dirty bool
@@ -273,7 +304,7 @@ func (a *App) runCheckout(p *checkoutPrompt) {
 			dirty, _ = repo.Dirty()
 		}
 		return func() {
-			if a.project != project || a.git.repo.Dir != repo.Dir {
+			if a.project != project {
 				return
 			}
 			if err == nil {
@@ -309,7 +340,7 @@ func (a *App) runCheckout(p *checkoutPrompt) {
 						retryErr = pending.run(repo)
 					}
 					return func() {
-						if a.project != project || a.git.repo.Dir != repo.Dir {
+						if a.project != project {
 							return
 						}
 						if stErr != nil {
