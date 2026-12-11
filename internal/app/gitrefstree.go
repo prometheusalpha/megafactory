@@ -27,6 +27,7 @@ type pickerItem struct {
 	ref    git.Ref
 	action string // itemAction: "create" or "revision"
 	label  string
+	path   string
 }
 
 // refNode is one path segment of a ref name. Segments match exactly, so on a
@@ -115,6 +116,20 @@ func (a *App) pickerItems(p *branchPicker) []pickerItem {
 		isOpen := open(key)
 		items = append(items, pickerItem{kind: itemSection, key: key, open: isOpen, count: count, label: title})
 		return isOpen
+	}
+	var worktrees []pickerItem
+	for _, tree := range p.worktrees {
+		if tree.Path == a.git.repo.Dir || !match(tree.Path+" "+tree.Branch) {
+			continue
+		}
+		label := tree.Path
+		if tree.Branch != "" {
+			label = tree.Branch + " · " + tree.Path
+		}
+		worktrees = append(worktrees, pickerItem{kind: itemAction, action: "worktree", key: "worktree:" + tree.Path, depth: 1, label: label, path: tree.Path})
+	}
+	if len(worktrees) > 0 && section("sec:worktrees", "Worktrees", len(worktrees)) {
+		items = append(items, worktrees...)
 	}
 
 	if !searching {

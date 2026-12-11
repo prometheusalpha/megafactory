@@ -23,7 +23,8 @@ type branchPicker struct {
 	newName  string
 	// recent is what the reflog says HEAD moved to, newest first; it fills in
 	// after the dialog is already open.
-	recent []string
+	recent    []string
+	worktrees []git.Worktree
 	// toggled holds the folders and sections the user flipped away from
 	// their default (see openByDefault).
 	toggled map[string]bool
@@ -65,6 +66,7 @@ func (a *App) openBranchPicker() {
 	repo, project := a.git.repo, a.project
 	a.host.Run(func() func() {
 		refs, err := repo.Refs()
+		worktrees, worktreeErr := repo.Worktrees()
 		var recent []string
 		if err == nil {
 			recent, _ = repo.RecentBranches()
@@ -76,8 +78,12 @@ func (a *App) openBranchPicker() {
 			if err != nil {
 				a.host.ShowError("Couldn't load branches", err.Error())
 			}
+			if worktreeErr != nil {
+				a.host.ShowError("Couldn't load worktrees", worktreeErr.Error())
+			}
 			a.git.refs = refs
 			p.recent = recent
+			p.worktrees = worktrees
 		}
 	})
 }
@@ -94,6 +100,9 @@ func (a *App) pickerChoose(p *branchPicker, it pickerItem) {
 		p.newName = ""
 	case it.action == "revision":
 		a.checkoutRevision(p.query)
+	case it.action == "worktree":
+		a.git.picker = nil
+		a.switchProject(it.path)
 	default:
 		a.checkoutRef(it.ref)
 	}
